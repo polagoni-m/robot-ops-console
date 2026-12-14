@@ -17,3 +17,4 @@ data/kitti/frames/
 data/kitti/boxes/
 data/kitti/index.json
 *.egg-info/
+*.tsbuildinfo

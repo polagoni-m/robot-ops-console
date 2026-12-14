@@ -3,7 +3,7 @@
 Publishes at --rate-hz (default 30):
   /roc/<id_with_underscores>/odom      nav_msgs/Odometry   (ENU, frame "map")
   /roc/<id_with_underscores>/battery   sensor_msgs/BatteryState
-  /roc/<id_with_underscores>/status    std_msgs/String     JSON {mode, armed, interventions, uptime_s, mission_s, lat, lon, seq}
+  /roc/<id_with_underscores>/status    std_msgs/String     JSON {mode, armed, interventions, uptime_s, ...}
 Subscribes:
   /roc/<id_with_underscores>/cmd       std_msgs/String     JSON {command_id, kind, params, trace}
 Publishes acks on:

@@ -4,8 +4,9 @@
 #   scripts/e2e.sh [--project=e2e|bench] [playwright args...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ROOT=$PWD
 [ -f data/kitti/index.json ] || python scripts/prepare_kitti.py ${KITTI_RAW:+--raw "$KITTI_RAW"}
-trap 'scripts/stack.sh down >/dev/null 2>&1 || true' EXIT
+trap '"$ROOT/scripts/stack.sh" down >/dev/null 2>&1 || true' EXIT
 scripts/stack.sh up --fleet "${FLEET:-5}" ${STACK_ARGS:-}
 (cd web && npm run build >/dev/null)
 cd web
