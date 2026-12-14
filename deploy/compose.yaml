@@ -1,0 +1,50 @@
+# docker compose -f deploy/compose.yaml up --build
+# NOTE: written for completeness; not run on the build machine (see README "Limitations").
+name: roc
+services:
+  roc-api:
+    build: {context: .., dockerfile: deploy/docker/api.Dockerfile}
+    container_name: roc-api
+    environment:
+      ROC_JWT_SECRET: ${ROC_JWT_SECRET:-change-me}
+    ports: ["17000:17000", "17051:17051"]
+  roc-sim-fleet:
+    build: {context: .., dockerfile: deploy/docker/api.Dockerfile}
+    container_name: roc-sim-fleet
+    command: ["python", "-m", "roc.bridges.sim_fleet", "--target", "roc-api:17051", "-n", "20", "--control-port", "17081", "--trace-file", ""]
+    depends_on: [roc-api]
+  roc-demo-bot:
+    build: {context: .., dockerfile: deploy/docker/api.Dockerfile}
+    container_name: roc-demo-bot
+    command: ["python", "-m", "roc.bridges.sim_fleet", "--target", "roc-api:17051", "-n", "2", "--prefix", "demo", "--no-autopilot", "--control-port", "0", "--trace-file", ""]
+    depends_on: [roc-api]
+  roc-web:
+    build: {context: .., dockerfile: deploy/docker/web.Dockerfile}
+    container_name: roc-web
+    ports: ["17173:80"]
+    depends_on: [roc-api]
+  roc-prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: roc-prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.listen-address=:9090"]
+    volumes:
+      - ./monitoring/prometheus.compose.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+    ports: ["17090:9090"]
+  roc-alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: roc-alertmanager
+    volumes: ["./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports: ["17093:9093"]
+  roc-grafana:
+    image: grafana/grafana-oss:11.6.0
+    container_name: roc-grafana
+    environment:
+      ROC_PROM_URL: http://roc-prometheus:9090
+      ROC_DASHBOARDS: /var/lib/grafana/dashboards
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["17300:3000"]
