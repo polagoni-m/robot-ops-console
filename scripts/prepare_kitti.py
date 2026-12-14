@@ -56,8 +56,14 @@ def main() -> None:
             name = f"drive{short}_{f:04d}"
             shutil.copyfile(src, OUT / "frames" / f"{name}.bin")
             (OUT / "boxes" / f"{name}.json").write_text(json.dumps(boxes.get(f, []), indent=1))
-            index.append({"name": name, "points": src.stat().st_size // 16, "boxes": len(boxes.get(f, [])),
-                          "source": "KITTI raw tracklet labels (ground truth)"})
+            index.append(
+                {
+                    "name": name,
+                    "points": src.stat().st_size // 16,
+                    "boxes": len(boxes.get(f, [])),
+                    "source": "KITTI raw tracklet labels (ground truth)",
+                }
+            )
     else:
         sample = OUT / "sample"
         for binf in sorted(sample.glob("*.bin")):
@@ -65,8 +71,14 @@ def main() -> None:
             shutil.copyfile(binf, OUT / "frames" / binf.name)
             shutil.copyfile(sample / f"{name}.json", OUT / "boxes" / f"{name}.json")
             nb = len(json.loads((sample / f"{name}.json").read_text()))
-            index.append({"name": name, "points": binf.stat().st_size // 16, "boxes": nb,
-                          "source": "KITTI raw tracklet labels (ground truth)"})
+            index.append(
+                {
+                    "name": name,
+                    "points": binf.stat().st_size // 16,
+                    "boxes": nb,
+                    "source": "KITTI raw tracklet labels (ground truth)",
+                }
+            )
     (OUT / "index.json").write_text(json.dumps(index, indent=1))
     for e in index:
         print(f"{e['name']}: {e['points']} points, {e['boxes']} boxes")

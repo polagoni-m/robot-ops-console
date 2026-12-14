@@ -89,7 +89,7 @@ export default function PointCloudPage() {
         samples.push(fps);
         count = 0;
         last = now;
-        const pts = cloud.children.reduce((n, c) => n + ((c as THREE.Points).geometry?.attributes.position?.count ?? 0), 0);
+        const pts = cloud.children.reduce((n, c) => n + ((c as THREE.Points).isPoints ? (c as THREE.Points).geometry.attributes.position.count : 0), 0);
         const s: PcStats = { fps, renderer: rendererName, vendor, points: pts, frame: cloud.userData.frame ?? "", boxes: cloud.userData.boxes ?? 0, samples: [...samples] };
         window.__pcStats = s;
         setStats(s);

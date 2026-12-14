@@ -59,7 +59,7 @@ def scrape_samples() -> float | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sizes", type=int, nargs="+", default=[20, 50, 100, 200])
+    ap.add_argument("--sizes", type=int, nargs="+", default=[0, 20, 50, 100, 200])
     ap.add_argument("--rate-hz", type=float, default=10.0)
     ap.add_argument("--window", type=float, default=20.0)
     ap.add_argument("--warmup", type=float, default=8.0)
@@ -68,10 +68,32 @@ def main() -> None:
     api_pid = int(Path(".run/roc-api.pid").read_text())
     rows = []
     for n in a.sizes:
-        proc = subprocess.Popen(
-            ["nice", "-n", "10", sys.executable, "-m", "roc.bridges.sim_fleet", "-n", str(n), "--prefix", f"scale{n}",
-             "--rate-hz", str(a.rate_hz), "--control-port", "0", "--trace-file", ""],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        # n == 0 measures the baseline (whatever else is streaming, e.g. the 2 demo robots)
+        proc = (
+            subprocess.Popen(
+                [
+                    "nice",
+                    "-n",
+                    "10",
+                    sys.executable,
+                    "-m",
+                    "roc.bridges.sim_fleet",
+                    "-n",
+                    str(n),
+                    "--prefix",
+                    f"scale{n}",
+                    "--rate-hz",
+                    str(a.rate_hz),
+                    "--control-port",
+                    "0",
+                    "--trace-file",
+                    "",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if n
+            else subprocess.Popen(["sleep", "3600"])
         )
         time.sleep(a.warmup)
         t0, m0, ca0, cf0 = time.time(), telemetry_total(), cpu_s(api_pid), cpu_s(proc.pid)
@@ -85,18 +107,24 @@ def main() -> None:
             "robots_streaming": n,
             "rate_hz_per_robot": a.rate_hz,
             "expected_msgs_per_s": n * a.rate_hz,
-            "api_received_msgs_per_s": (m1 - m0) / dt,
+            "api_received_msgs_per_s_total": (m1 - m0) / dt,
             "api_cpu_percent_of_one_core": 100 * (ca1 - ca0) / dt,
             "fleet_sim_cpu_percent_of_one_core": 100 * (cf1 - cf0) / dt,
             "prometheus_samples_per_scrape": samples,
-            "note": "other robots from earlier steps stay registered (disconnected) and are still exported",
+            "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered "
+            "(disconnected) and are still exported, so samples/scrape grows cumulatively",
         }
+        if rows:
+            row["api_received_msgs_per_s_minus_baseline"] = (
+                row["api_received_msgs_per_s_total"] - rows[0]["api_received_msgs_per_s_total"]
+            )
         rows.append(row)
         print(json.dumps(row))
         time.sleep(3)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(json.dumps({"window_s": a.window, "rows": rows, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")},
-                                indent=2))
+    a.out.write_text(
+        json.dumps({"window_s": a.window, "rows": rows, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, indent=2)
+    )
 
 
 if __name__ == "__main__":

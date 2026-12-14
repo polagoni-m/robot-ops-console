@@ -25,7 +25,8 @@ def main() -> None:
         by_trace[s["trace_id"]].append(s)
     # pick the most recent trace that has a UI root and a bridge span
     candidates = [
-        t for t, ss in by_trace.items()
+        t
+        for t, ss in by_trace.items()
         if any(s["name"] == a.root_name for s in ss) and any(s["name"].startswith("bridge.") for s in ss)
     ]
     if not candidates:
@@ -41,12 +42,16 @@ def main() -> None:
         else:
             roots.append(s)
     t0 = min(s["start_ns"] for s in ss)
-    lines = [f"trace_id {tid}  ({len(ss)} spans, services: {sorted({s['service'] for s in ss})})",
-             f"{'offset_ms':>9} {'dur_ms':>8}  span"]
+    lines = [
+        f"trace_id {tid}  ({len(ss)} spans, services: {sorted({s['service'] for s in ss})})",
+        f"{'offset_ms':>9} {'dur_ms':>8}  span",
+    ]
 
     def walk(s, depth):
-        lines.append(f"{(s['start_ns'] - t0) / 1e6:9.3f} {(s['end_ns'] - s['start_ns']) / 1e6:8.3f}  "
-                     f"{'  ' * depth}{s['service']}: {s['name']}")
+        lines.append(
+            f"{(s['start_ns'] - t0) / 1e6:9.3f} {(s['end_ns'] - s['start_ns']) / 1e6:8.3f}  "
+            f"{'  ' * depth}{s['service']}: {s['name']}"
+        )
         for c in sorted(kids[s["span_id"]], key=lambda x: x["start_ns"]):
             walk(c, depth + 1)
 

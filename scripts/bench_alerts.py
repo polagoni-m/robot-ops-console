@@ -78,9 +78,13 @@ def trial(kind: str, robot: str, timeout: float = 20.0) -> dict:
                         break
         time.sleep(0.05)
     httpx.post(f"{FLEET}/fault/{robot}/clear", timeout=2)
-    return {"fault": kind, "robot": robot, "t_inject": t0,
-            "prom_firing_s": None if t_prom is None else t_prom - t0,
-            "am_webhook_s": None if t_am is None else t_am - t0}
+    return {
+        "fault": kind,
+        "robot": robot,
+        "t_inject": t0,
+        "prom_firing_s": None if t_prom is None else t_prom - t0,
+        "am_webhook_s": None if t_am is None else t_am - t0,
+    }
 
 
 def main() -> None:
@@ -107,11 +111,26 @@ def main() -> None:
     for kind in ("heartbeat", "battery"):
         for key in ("prom_firing_s", "am_webhook_s"):
             v = [r[key] for r in results if r["fault"] == kind and r[key] is not None]
-            summary[f"{kind}.{key}"] = {"n": len(v), "p50": pct(v, 50) if v else None, "p95": pct(v, 95) if v else None,
-                                        "min": min(v) if v else None, "max": max(v) if v else None}
-    out = {"settings": {"scrape_interval_s": 1, "evaluation_interval_s": 1, "heartbeat_threshold_s": 2,
-                        "battery_threshold_pct": 20, "for": "0s", "alertmanager_group_wait_s": 0},
-           "summary": summary, "trials": results, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+            summary[f"{kind}.{key}"] = {
+                "n": len(v),
+                "p50": pct(v, 50) if v else None,
+                "p95": pct(v, 95) if v else None,
+                "min": min(v) if v else None,
+                "max": max(v) if v else None,
+            }
+    out = {
+        "settings": {
+            "scrape_interval_s": 1,
+            "evaluation_interval_s": 1,
+            "heartbeat_threshold_s": 2,
+            "battery_threshold_pct": 20,
+            "for": "0s",
+            "alertmanager_group_wait_s": 0,
+        },
+        "summary": summary,
+        "trials": results,
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, indent=2))
     print(json.dumps(summary, indent=2))

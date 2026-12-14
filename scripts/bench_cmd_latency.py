@@ -26,9 +26,15 @@ def pct(v: list[float], p: float) -> float:
 
 
 def stats(v: list[float]) -> dict:
-    return {"n": len(v), "p50_ms": pct(v, 50), "p95_ms": pct(v, 95), "p99_ms": pct(v, 99),
-            "min_ms": min(v) if v else None, "max_ms": max(v) if v else None,
-            "mean_ms": sum(v) / len(v) if v else None}
+    return {
+        "n": len(v),
+        "p50_ms": pct(v, 50),
+        "p95_ms": pct(v, 95),
+        "p99_ms": pct(v, 99),
+        "min_ms": min(v) if v else None,
+        "max_ms": max(v) if v else None,
+        "mean_ms": sum(v) / len(v) if v else None,
+    }
 
 
 def main() -> None:
