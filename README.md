@@ -33,7 +33,7 @@ flowchart LR
     SIM["sim_fleet.py (N robots, 10 Hz)"]
     BR[ros2_bridge.py rclpy] <-- "ROS 2 topics (domain 76)" --> ROSBOT[ros2_sim_robot.py]
   end
-  UI -- "HTTPS REST (TanStack Query), traceparent" --> REST
+  UI -- "HTTP REST (TanStack Query), traceparent" --> REST
   UI <-- "telemetry batches 20 Hz" --> WS
   UI <-- "SRTP video" --> RTC
   REST --> HUB --> GRPC
@@ -127,7 +127,7 @@ The emulated link measured 104.4 ms average ping RTT (min 64.6, max 186.4) over 
 
 Notes:
 - **Alert timing.** The heartbeat number includes the 2 s silence threshold by design. The rest is the 1 s scrape interval, the 1 s rule evaluation and load on a shared machine. Webhook times are sometimes a few ms earlier than the "Prometheus firing" times because the bench polls the Prometheus API every 50 ms. Alert rules: `deploy/monitoring/rules.yml`.
-- **Fleet scale.** At 50 robots and above, the API received 93–95 % of the nominal 10 Hz per robot. I did not determine whether the shortfall comes from the simulator's scheduling or the ingest side.
+- **Fleet scale.** After subtracting the 20 msgs/s demo-robot baseline, the API received 101 % of the nominal 10 Hz per robot at 20 robots, but only 91–92 % at 50, 100 and 200 robots (454.6 / 500, 914.9 / 1000, 1829.9 / 2000 msgs/s; `api_received_msgs_per_s_minus_baseline`). The shortfall is **unexplained**: I did not determine whether it comes from the simulator's scheduling, the gRPC transport or the ingest side.
 - **Qt fps.** These are offscreen render-loop numbers with no presentation or vsync. They show headroom over the 60 fps goal, not on-screen frame rate. The GPU numbers go through WSLg's Mesa d3d12 driver; the first GL path tried (plain xcb) came up as llvmpipe.
 
 ![point cloud](docs/img/pointcloud.png)
@@ -140,7 +140,7 @@ More screenshots: `docs/img/fleet.png`, `docs/img/map_offline.png`, `docs/img/vi
 
 | Suite | Count | Where |
 |---|---|---|
-| pytest (auth, command validation, confirmation tokens, e-stop priority, gRPC round trip + trace propagation, WebSocket, metrics, diagnostics zip, sim model, WebRTC stamp codec) | 39 | `backend/tests`, log in `results/ci_local.log` |
+| pytest (auth, command validation, confirmation tokens, e-stop priority, gRPC round trip + trace propagation, bridge reconnect and ack-timeout handling, WebSocket incl. token expiry, metrics, diagnostics zip, sim model, WebRTC stamp codec) | 45 | `backend/tests`, log in `results/ci_local.log` |
 | Vitest (percentiles, ring buffer, timestamp decoder, KITTI parser, box geometry, colormap, telemetry history, health) | 16 | `web/src/lib/*.test.ts` |
 | Playwright e2e, Chromium (login → live telemetry → confirmed command → ack; cancel dialog; e-stop path; viewer role; point cloud renders; offline map; fleet + diagnostics download; WebRTC) | 8 | `web/e2e/console.spec.ts` |
 | GoogleTest (KITTI loader, box geometry, camera math) | 14 | `viewer-qt/tests`, `results/qt_viewer_gtest.txt` |
@@ -150,11 +150,11 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 ## Details
 
 - **Data.** Five frames of KITTI raw drive `2011_09_26_drive_0009_sync` (frames 0, 20, 40, 60, 80). The boxes are the **KITTI raw tracklet annotations** (ground-truth labels in the velodyne frame), converted by `scripts/prepare_kitti.py`; they are not detector outputs. One frame plus its boxes is committed under `data/kitti/sample/` (1.9 MB) so tests run without the dataset. KITTI is licensed CC BY-NC-SA 3.0 (Geiger et al., "Vision meets Robotics: The KITTI Dataset", IJRR 2013).
-- **ROS 2 path.** `ros2_sim_robot.py` publishes `nav_msgs/Odometry`, `sensor_msgs/BatteryState` and JSON status on `/roc/<id>/…`, using ROS_DOMAIN_ID 76. `ros2_bridge.py` turns those topics into `Telemetry` on the gRPC stream and commands into `/roc/<id>/cmd`. A smoke run (`scripts/stack.sh up --fleet 0 --ros`) showed odometry at an average of 20.1 Hz (`ros2 topic hz`) and an accepted `arm` ack. The trace includes a `roc-ros2-bridge: bridge.ros2_roundtrip` span. This lightweight robot is used **instead of PX4 SITL**, to keep load low next to other jobs; PX4 was not connected.
+- **ROS 2 path.** `ros2_sim_robot.py` publishes `nav_msgs/Odometry`, `sensor_msgs/BatteryState` and JSON status on `/roc/<id>/…`, using ROS_DOMAIN_ID 76. `ros2_bridge.py` turns those topics into `Telemetry` on the gRPC stream and commands into `/roc/<id>/cmd`. In a smoke run (`results/ros2_smoke.txt`; stack started with `--fleet 50 --ros --monitoring`), `ros2 topic hz` measured odometry at 24.7 Hz average over a 12 s window, against the node's 30 Hz timer, with one 2.3 s gap. The bridge showed the robot connected, and an `arm` command through the API came back accepted. The trace includes a `roc-ros2-bridge: bridge.ros2_roundtrip` span. This lightweight robot is used **instead of PX4 SITL**, to keep load low next to other jobs; PX4 was not connected.
 - **Video source.** The video is a **synthetic test pattern**: moving colour bars, with the capture time encoded as 40 black/white 16×16 blocks plus an inverted check row. It is not a camera or Gazebo feed. The browser decodes the blocks from each rendered frame (`requestVideoFrameCallback`), so the latency covers encode → RTP → jitter buffer → decode → render callback. Camera exposure and display scan-out are not included.
 - **MTBI.** MTBI is cumulative airborne mission time divided by interventions. In the simulated fleet, interventions are **synthetic**: a Poisson process with a mean of 900 s of mission time, plus any operator e-stop of an airborne robot. The dashboard number is therefore a demonstration of the pipeline, not a reliability claim.
 - **Diagnostics bundle.** `GET /api/robots/{id}/diagnostics` (operator only) returns a zip with `manifest.json`, `logs.txt` (last 500 lines), `events.jsonl` (commands and acks), `metrics.prom` (that robot's series), `telemetry.json`, `config.json` (secrets masked) and `version.json` (package version, git sha, bridge kind).
-- **Security.** Logins are demo credentials from `ROC_USERS`, hashed with PBKDF2. The JWT secret comes from `ROC_JWT_SECRET`. Confirmation tokens are separate short-lived JWTs (`typ=confirm`, 15 s, single use), bound to the user and the exact command payload. Access tokens cannot be used as confirmation tokens, or the other way round.
+- **Security.** The built-in logins (`operator` / `operator-pass`, `viewer` / `viewer-pass`) and the JWT secret default (`dev-only-change-me`) are **development-only defaults** for running on localhost. Override them with `ROC_USERS` (`user:password:role,...`) and `ROC_JWT_SECRET` before exposing the API anywhere. Passwords are hashed in memory with PBKDF2. Access tokens expire after `ROC_JWT_TTL_S` (default 1 h), and an open telemetry WebSocket is closed with code 4401 when its token expires. Confirmation tokens are separate short-lived JWTs (`typ=confirm`, 15 s, single use), bound to the user and the exact command payload. Access tokens cannot be used as confirmation tokens, or the other way round.
 
 ## Limitations
 
@@ -162,9 +162,12 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 - **Docker Compose and kind were not run.** The build machine's Windows system drive was below the project's 25 GB free-space floor, so no container images were pulled or built. `deploy/compose.yaml` passes `docker compose config`; the Dockerfiles and `deploy/k8s/roc.yaml` are untested. There is no `kubectl get pods` output.
 - **Monitoring ran as local processes.** Prometheus 2.45.3 and Alertmanager 0.26.0 are the Ubuntu 24.04 archive builds, extracted from their `.deb` files without installing. Grafana is the 11.6.0 OSS tarball. The Ubuntu Alertmanager build hard-codes `/usr/share/prometheus/...`, so `scripts/monitoring.sh` overlays the extracted files inside a private mount namespace (`sudo unshare -m`), and nothing on the host changes.
 - **The Qt viewer was built against Qt 5.15.13 (the system copy), not Qt 6.** The CMake project selects Qt 6 when it is present, and the source is written for both (`QOpenGLWidget` and `QOpenGLExtraFunctions`; the Qt 6 build adds the `OpenGL` and `OpenGLWidgets` modules). However, the Qt 6 build was **not compiled or tested** here, because installing Qt 6 would have broken the disk budget. The CI workflow's `viewer-qt` job installs `qt6-base-dev`, but it has never run.
-- **Network impairment** was emulated with `tc netem` on a veth pair into a network namespace on one host. There was no real radio or WAN link.
+- **Loopback and netem only.** All latencies were measured on one host: over loopback, or with `tc netem` on a veth pair into a network namespace. There was no radio or WAN link.
 - **Browser WebGL ran in software** (SwiftShader) in headless Chromium, so the 37.9 fps figure is a CPU-rendering number. It was measured with only the API and 2 demo robots running. The Qt GPU numbers come from offscreen rendering through WSLg's d3d12 translation layer.
+- **Qt fps is an offscreen number.** It is a render loop into an FBO with `glFinish()` and no presentation or vsync, run for 600 frames. It is not an on-screen frame rate.
+- **Synthetic video.** The WebRTC stream is a generated test pattern from aiortc, not a camera, Gazebo or robot feed.
+- **MTBI comes from simulated interventions** (a Poisson process plus operator e-stops of simulated robots). It demonstrates the metric pipeline and says nothing about reliability.
 - **The KITTI sample is small:** 5 frames from one drive, with ground-truth tracklet boxes.
 - **Map tiles.** Tests and screenshots use the offline grid tile layer. OpenStreetMap tiles load only when the browser has network access, and the map falls back after 4 tile errors.
-- **Shared machine.** All measurements were taken on one busy laptop alongside unrelated builds. They are not isolated benchmarks.
+- **Shared machine.** All measurements were taken on one busy laptop while other jobs were running (a Buildroot cross-compile, an ML training job, Zephyr tests). They are not isolated benchmarks.
 - **Tracing** goes to per-process JSONL files through a small custom exporter. An OTLP exporter is wired up through `ROC_OTLP_ENDPOINT`, but no collector was run.
