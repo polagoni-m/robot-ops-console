@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 import grpc
 from opentelemetry import trace
@@ -13,6 +14,7 @@ from .tracing import extract_ctx
 from .v1 import robot_pb2, robot_pb2_grpc
 
 log = logging.getLogger("roc.grpc")
+_ROBOT_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _TELEMETRY_FIELDS = [f.name for f in robot_pb2.Telemetry.DESCRIPTOR.fields]
 
 
@@ -47,10 +49,13 @@ class RobotLinkService(robot_pb2_grpc.RobotLinkServicer):
         if first.WhichOneof("msg") != "hello":
             await context.abort(grpc.StatusCode.FAILED_PRECONDITION, "first message must be hello")
         robot_id = first.hello.robot_id
+        if not _ROBOT_ID_RE.fullmatch(robot_id):
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "robot_id must match [A-Za-z0-9_.-]{1,64}")
         entry = self.hub.connect(robot_id, first.hello.kind)
+        session = entry.session
         reader = asyncio.create_task(self._read(robot_id, request_iterator))
         try:
-            while not reader.done():
+            while not reader.done() and entry.session == session:
                 get = asyncio.create_task(entry.queue.get())
                 done, _ = await asyncio.wait({get, reader}, return_when=asyncio.FIRST_COMPLETED)
                 if get not in done:
@@ -64,7 +69,7 @@ class RobotLinkService(robot_pb2_grpc.RobotLinkServicer):
                     yield robot_pb2.BackendMessage(command=command_to_pb(cmd))
         finally:
             reader.cancel()
-            self.hub.disconnect(robot_id)
+            self.hub.disconnect(robot_id, session)
 
     async def _read(self, robot_id: str, it) -> None:
         try:

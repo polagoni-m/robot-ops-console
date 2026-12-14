@@ -43,6 +43,7 @@ class RobotEntry:
     events: deque = field(default_factory=lambda: deque(maxlen=500))
     telemetry_count: int = 0
     connected_since: float = 0.0
+    session: int = 0  # bumped on every bridge (re)connect
 
 
 class RobotOfflineError(Exception):
@@ -69,11 +70,21 @@ class Hub:
         r.kind = kind
         r.connected = True
         r.connected_since = time.time()
-        self.log(robot_id, "INFO", f"bridge connected ({kind})")
+        r.session += 1
+        # A reconnecting bridge gets a fresh queue (carrying over anything still queued), so a
+        # half-dead previous stream that is still waiting on the old queue cannot take its commands.
+        old, r.queue = r.queue, asyncio.PriorityQueue()
+        while not old.empty():
+            r.queue.put_nowait(old.get_nowait())
+        self.log(robot_id, "INFO", f"bridge connected ({kind}, session {r.session})")
         return r
 
-    def disconnect(self, robot_id: str) -> None:
+    def disconnect(self, robot_id: str, session: int | None = None) -> None:
         r = self.get(robot_id)
+        if session is not None and session != r.session:
+            # an older stream closed after the bridge already reconnected: keep the robot online
+            self.log(robot_id, "INFO", f"stale stream (session {session}) closed")
+            return
         r.connected = False
         self.log(robot_id, "WARN", "bridge disconnected")
         # fail commands still waiting in the queue
@@ -143,12 +154,30 @@ class Hub:
             return await asyncio.wait_for(fut, timeout_s)
         except asyncio.TimeoutError:
             self.pending.pop(cmd["command_id"], None)
+            # the operator is told this command failed, so it must not reach the robot later
+            self.drop_queued(cmd["robot_id"], cmd["command_id"])
             res = AckResult(cmd["command_id"], cmd["robot_id"], False, "ack timeout")
             self.event(
                 cmd["robot_id"],
                 {"kind": "ack", "command_id": cmd["command_id"], "accepted": False, "detail": res.detail},
             )
             return res
+
+    def drop_queued(self, robot_id: str, command_id: str) -> bool:
+        """Remove a command that is still waiting in the robot's queue. True if it was found."""
+        r = self.robots.get(robot_id)
+        if r is None:
+            return False
+        kept, found = [], False
+        while not r.queue.empty():
+            q = r.queue.get_nowait()
+            if q.command["command_id"] == command_id:
+                found = True
+            else:
+                kept.append(q)
+        for q in kept:
+            r.queue.put_nowait(q)
+        return found
 
     def on_ack(self, ack: AckResult) -> None:
         self._resolve(ack)
