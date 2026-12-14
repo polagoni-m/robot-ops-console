@@ -1,24 +1,24 @@
-ci_local 2026-12-14T07:33:21-05:00 git 50b1bab
+ci_local 2026-12-14T07:54:46-05:00 git 84329b0
 === proto: bash scripts/gen_proto.sh
 generated: backend/roc/v1/robot_pb2_grpc.py backend/roc/v1/robot_pb2.py 
 --- PASS proto
 === ruff: ruff check backend scripts && ruff format --check backend scripts
 All checks passed!
-30 files already formatted
+31 files already formatted
 --- PASS ruff
 === pytest: pytest -q -p no:cacheprovider
 /home/mayank/ws/robot-ops-console/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
 The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
 
   warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
-.......................................                                  [100%]
+.............................................                            [100%]
 =============================== warnings summary ===============================
-.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+../ws/robot-ops-console/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
   /home/mayank/ws/robot-ops-console/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-39 passed, 1 warning in 4.67s
+45 passed, 1 warning in 6.42s
 --- PASS pytest
 === tsc: cd web && npx tsc -b --noEmit
 --- PASS tsc
@@ -26,42 +26,42 @@ The event loop scope for asynchronous fixtures will default to the fixture scope
 --- PASS eslint
 === vitest: cd web && npx vitest run
 
-[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/home/mayank/ws/robot-ops-console/web[39m
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/home/mayank/verify-roc/web[39m
 
- [32m✓[39m src/lib/telemetry.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/lib/stats.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/lib/stamp.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/lib/kitti.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/telemetry.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/stamp.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
 [2m      Tests [22m [1m[32m16 passed[39m[22m[90m (16)[39m
-[2m   Start at [22m 07:33:32
-[2m   Duration [22m 912ms[2m (environment 97%, import 1%, transform 1%, tests 1%)[22m
+[2m   Start at [22m 07:55:00
+[2m   Duration [22m 575ms[2m (environment 96%, import 2%, transform 1%, tests 1%, worker 1%)[22m
 
 --- PASS vitest
 === e2e: bash scripts/e2e.sh
-started roc-api pid 744038
-started roc-demo-bot pid 744103
-started roc-sim-fleet pid 744104
+started roc-api pid 780901
+started roc-demo-bot pid 780935
+started roc-sim-fleet pid 780936
 
 Running 8 tests using 1 worker
 
   ✓  1 [e2e] › e2e/console.spec.ts:4:1 › login, live telemetry updates, confirmed command gets an ack (1.6s)
-  ✓  2 [e2e] › e2e/console.spec.ts:24:1 › cancelling the confirmation dialog sends nothing (400ms)
-  ✓  3 [e2e] › e2e/console.spec.ts:34:1 › e-stop pre-empts flight and blocks re-arm until reset (1.2s)
-  ✓  4 [e2e] › e2e/console.spec.ts:55:1 › viewer role can watch but not command (283ms)
-  ✓  5 [e2e] › e2e/console.spec.ts:62:1 › point cloud viewer renders a KITTI frame with boxes (2.4s)
-  ✓  6 [e2e] › e2e/console.spec.ts:71:1 › map shows robots with the offline tile fallback (303ms)
-  ✓  7 [e2e] › e2e/console.spec.ts:79:1 › fleet table and diagnostics bundle download (386ms)
-  ✓  8 [e2e] › e2e/console.spec.ts:90:1 › WebRTC video connects and timestamp strip decodes (7.5s)
+  ✓  2 [e2e] › e2e/console.spec.ts:24:1 › cancelling the confirmation dialog sends nothing (368ms)
+  ✓  3 [e2e] › e2e/console.spec.ts:34:1 › e-stop pre-empts flight and blocks re-arm until reset (1.3s)
+  ✓  4 [e2e] › e2e/console.spec.ts:55:1 › viewer role can watch but not command (260ms)
+  ✓  5 [e2e] › e2e/console.spec.ts:62:1 › point cloud viewer renders a KITTI frame with boxes (2.3s)
+  ✓  6 [e2e] › e2e/console.spec.ts:71:1 › map shows robots with the offline tile fallback (297ms)
+  ✓  7 [e2e] › e2e/console.spec.ts:79:1 › fleet table and diagnostics bundle download (357ms)
+  ✓  8 [e2e] › e2e/console.spec.ts:90:1 › WebRTC video connects and timestamp strip decodes (7.4s)
 
-  8 passed (15.0s)
+  8 passed (14.9s)
 --- PASS e2e
 === viewer-qt: cmake -S viewer-qt -B viewer-qt/build -DCMAKE_BUILD_TYPE=Release && cmake --build viewer-qt/build -j4 && (cd viewer-qt/build && ctest --output-on-failure)
 -- Building against Qt 5
 -- Configuring done (0.0s)
 -- Generating done (0.0s)
--- Build files have been written to: /home/mayank/ws/robot-ops-console/viewer-qt/build
+-- Build files have been written to: /home/mayank/verify-roc/viewer-qt/build
 [  0%] Built target roc_pc_core_autogen_timestamp_deps
 [  4%] Built target roc_pc_core_autogen
 [ 30%] Built target roc_pc_core
@@ -71,7 +71,7 @@ Running 8 tests using 1 worker
 [ 39%] Built target roc_pc_viewer_autogen
 [ 65%] Built target roc_pc_tests
 [100%] Built target roc_pc_viewer
-Test project /home/mayank/ws/robot-ops-console/viewer-qt/build
+Test project /home/mayank/verify-roc/viewer-qt/build
       Start  1: KittiLoader.ReadsXyzi
  1/14 Test  #1: KittiLoader.ReadsXyzi .........................   Passed    0.00 sec
       Start  2: KittiLoader.RejectsTruncatedFile
@@ -79,7 +79,7 @@ Test project /home/mayank/ws/robot-ops-console/viewer-qt/build
       Start  3: KittiLoader.ParsesBoxesJson
  3/14 Test  #3: KittiLoader.ParsesBoxesJson ...................   Passed    0.00 sec
       Start  4: KittiLoader.RejectsMalformedBoxes
- 4/14 Test  #4: KittiLoader.RejectsMalformedBoxes .............   Passed    0.01 sec
+ 4/14 Test  #4: KittiLoader.RejectsMalformedBoxes .............   Passed    0.00 sec
       Start  5: KittiLoader.LoadsCommittedSampleIfPresent
  5/14 Test  #5: KittiLoader.LoadsCommittedSampleIfPresent .....   Passed    0.00 sec
       Start  6: BoxGeometry.AxisAlignedCorners
