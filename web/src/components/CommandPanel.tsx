@@ -47,7 +47,7 @@ export default function CommandPanel({ session, robotId }: { session: Session; r
   async function send(path: string, body: unknown, name: string) {
     const tr = newTrace();
     const t0 = performance.now();
-    const wall0 = performance.timeOrigin + t0;
+    const wall0 = Date.now(); // wall clock for cross-process span alignment (performance.timeOrigin can drift)
     try {
       const a = await api<Ack>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined, headers: { traceparent: tr.traceparent } }, session.token);
       const t1 = performance.now();
@@ -55,7 +55,7 @@ export default function CommandPanel({ session, robotId }: { session: Session; r
       latencies.push(rtt);
       setAck({ ...a, rtt_ms: rtt });
       setErr(null);
-      reportUiSpan({ trace_id: tr.traceId, span_id: tr.spanId, name, start_ms: wall0, end_ms: performance.timeOrigin + t1, attributes: { "robot.id": robotId, "command.accepted": a.accepted } });
+      reportUiSpan({ trace_id: tr.traceId, span_id: tr.spanId, name, start_ms: wall0, end_ms: wall0 + (t1 - t0), attributes: { "robot.id": robotId, "command.accepted": a.accepted } });
     } catch (e) {
       setErr((e as Error).message);
     }
