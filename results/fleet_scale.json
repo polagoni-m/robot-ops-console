@@ -1,0 +1,60 @@
+{
+  "window_s": 20.0,
+  "rows": [
+    {
+      "robots_streaming": 0,
+      "rate_hz_per_robot": 10.0,
+      "expected_msgs_per_s": 0.0,
+      "api_received_msgs_per_s_total": 19.971342676663518,
+      "api_cpu_percent_of_one_core": 1.4479223440581057,
+      "fleet_sim_cpu_percent_of_one_core": 0.0,
+      "prometheus_samples_per_scrape": 19.0,
+      "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered (disconnected) and are still exported, so samples/scrape grows cumulatively"
+    },
+    {
+      "robots_streaming": 20,
+      "rate_hz_per_robot": 10.0,
+      "expected_msgs_per_s": 200.0,
+      "api_received_msgs_per_s_total": 220.82230462992865,
+      "api_cpu_percent_of_one_core": 5.095899337613738,
+      "fleet_sim_cpu_percent_of_one_core": 3.047547643082726,
+      "prometheus_samples_per_scrape": 179.0,
+      "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered (disconnected) and are still exported, so samples/scrape grows cumulatively",
+      "api_received_msgs_per_s_minus_baseline": 200.85096195326514
+    },
+    {
+      "robots_streaming": 50,
+      "rate_hz_per_robot": 10.0,
+      "expected_msgs_per_s": 500.0,
+      "api_received_msgs_per_s_total": 474.5693965684599,
+      "api_cpu_percent_of_one_core": 8.08357441044841,
+      "fleet_sim_cpu_percent_of_one_core": 5.5404274049140785,
+      "prometheus_samples_per_scrape": 579.0,
+      "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered (disconnected) and are still exported, so samples/scrape grows cumulatively",
+      "api_received_msgs_per_s_minus_baseline": 454.5980538917964
+    },
+    {
+      "robots_streaming": 100,
+      "rate_hz_per_robot": 10.0,
+      "expected_msgs_per_s": 1000.0,
+      "api_received_msgs_per_s_total": 934.8257236785536,
+      "api_cpu_percent_of_one_core": 16.58694794488954,
+      "fleet_sim_cpu_percent_of_one_core": 11.180152758433833,
+      "prometheus_samples_per_scrape": 1379.0,
+      "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered (disconnected) and are still exported, so samples/scrape grows cumulatively",
+      "api_received_msgs_per_s_minus_baseline": 914.85438100189
+    },
+    {
+      "robots_streaming": 200,
+      "rate_hz_per_robot": 10.0,
+      "expected_msgs_per_s": 2000.0,
+      "api_received_msgs_per_s_total": 1849.8965776443306,
+      "api_cpu_percent_of_one_core": 21.68844263445078,
+      "fleet_sim_cpu_percent_of_one_core": 20.82272748727732,
+      "prometheus_samples_per_scrape": 2979.0,
+      "note": "baseline row (0) = 2 demo robots at 10 Hz; robots from earlier steps stay registered (disconnected) and are still exported, so samples/scrape grows cumulatively",
+      "api_received_msgs_per_s_minus_baseline": 1829.9252349676672
+    }
+  ],
+  "time": "2026-12-14T03:39:41-0500"
+}

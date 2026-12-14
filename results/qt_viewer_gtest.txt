@@ -1,0 +1,33 @@
+Test project /home/mayank/ws/robot-ops-console/viewer-qt/build
+      Start  1: KittiLoader.ReadsXyzi
+ 1/14 Test  #1: KittiLoader.ReadsXyzi .........................   Passed    0.00 sec
+      Start  2: KittiLoader.RejectsTruncatedFile
+ 2/14 Test  #2: KittiLoader.RejectsTruncatedFile ..............   Passed    0.00 sec
+      Start  3: KittiLoader.ParsesBoxesJson
+ 3/14 Test  #3: KittiLoader.ParsesBoxesJson ...................   Passed    0.00 sec
+      Start  4: KittiLoader.RejectsMalformedBoxes
+ 4/14 Test  #4: KittiLoader.RejectsMalformedBoxes .............   Passed    0.00 sec
+      Start  5: KittiLoader.LoadsCommittedSampleIfPresent
+ 5/14 Test  #5: KittiLoader.LoadsCommittedSampleIfPresent .....   Passed    0.01 sec
+      Start  6: BoxGeometry.AxisAlignedCorners
+ 6/14 Test  #6: BoxGeometry.AxisAlignedCorners ................   Passed    0.00 sec
+      Start  7: BoxGeometry.YawRotatesLengthOntoY
+ 7/14 Test  #7: BoxGeometry.YawRotatesLengthOntoY .............   Passed    0.00 sec
+      Start  8: BoxGeometry.EdgesAreTwelveAndHaveBoxLengths
+ 8/14 Test  #8: BoxGeometry.EdgesAreTwelveAndHaveBoxLengths ...   Passed    0.00 sec
+      Start  9: BoxGeometry.LineVerticesLayout
+ 9/14 Test  #9: BoxGeometry.LineVerticesLayout ................   Passed    0.00 sec
+      Start 10: CameraMath.IdentityMultiply
+10/14 Test #10: CameraMath.IdentityMultiply ...................   Passed    0.00 sec
+      Start 11: CameraMath.LookAtPutsTargetOnNegativeZ
+11/14 Test #11: CameraMath.LookAtPutsTargetOnNegativeZ ........   Passed    0.00 sec
+      Start 12: CameraMath.PerspectiveMapsNearAndFarToNdc
+12/14 Test #12: CameraMath.PerspectiveMapsNearAndFarToNdc .....   Passed    0.00 sec
+      Start 13: CameraMath.OrbitTargetProjectsToCentre
+13/14 Test #13: CameraMath.OrbitTargetProjectsToCentre ........   Passed    0.00 sec
+      Start 14: CameraMath.EyeDistanceAndClamps
+14/14 Test #14: CameraMath.EyeDistanceAndClamps ...............   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Total Test time (real) =   0.06 sec

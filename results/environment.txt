@@ -1,0 +1,16 @@
+# Build/benchmark machine (2026-12-14T07:31:56-05:00)
+CPU(s):                                  12
+Model name:                              AMD Ryzen 5 8645HS w/ Radeon 760M Graphics
+Thread(s) per core:                      2
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       4.0Gi       4.4Gi        40Mi       7.1Gi        11Gi
+kernel: 6.18.58.1-microsoft-standard-WSL2
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NVIDIA GeForce RTX 4050 Laptop GPU, 6141 MiB, 610.91
+python: Python 3.12.3
+node: v22.24.0
+chromium (playwright headless shell): chromium_headless_shell-1259
+qt: 5.15.13
+prometheus, version 2.45.3+ds (branch: debian/sid, revision: 2.45.3+ds-2ubuntu0.3)
+grafana version 11.6.0
+note: other builds (Buildroot, ML training, Zephyr tests) were running concurrently; roc processes ran under nice -n 10

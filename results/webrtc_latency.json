@@ -1,0 +1,18 @@
+{
+  "description": "aiortc synthetic 640x360@30fps test pattern with capture time (unix ms) encoded in a 40-bit block strip; browser decodes each rendered frame (requestVideoFrameCallback) and subtracts from Date.now(). Same host, loopback. Includes encode (VP8, software), RTP, jitter buffer, decode, render callback. Excludes camera exposure and display scan-out.",
+  "source": "synthetic test pattern (no camera)",
+  "video": "640x360",
+  "duration_s": 30,
+  "frames_decoded": 898,
+  "decode_failures": 0,
+  "latency_ms": {
+    "n": 898,
+    "p50": 53,
+    "p95": 69,
+    "p99": 71,
+    "min": 18,
+    "max": 1820,
+    "mean": 55.211581291759465
+  },
+  "time": "2026-12-14T08:32:10.870Z"
+}

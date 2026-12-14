@@ -1,0 +1,211 @@
+{
+  "settings": {
+    "scrape_interval_s": 1,
+    "evaluation_interval_s": 1,
+    "heartbeat_threshold_s": 2,
+    "battery_threshold_pct": 20,
+    "for": "0s",
+    "alertmanager_group_wait_s": 0
+  },
+  "summary": {
+    "heartbeat.prom_firing_s": {
+      "n": 12,
+      "p50": 4.1111977100372314,
+      "p95": 5.646166563034058,
+      "min": 3.715857982635498,
+      "max": 5.646166563034058
+    },
+    "heartbeat.am_webhook_s": {
+      "n": 12,
+      "p50": 4.097466468811035,
+      "p95": 5.590186834335327,
+      "min": 3.6667819023132324,
+      "max": 5.590186834335327
+    },
+    "battery.prom_firing_s": {
+      "n": 12,
+      "p50": 1.4038939476013184,
+      "p95": 4.78967022895813,
+      "min": 0.7038912773132324,
+      "max": 4.78967022895813
+    },
+    "battery.am_webhook_s": {
+      "n": 12,
+      "p50": 1.350243330001831,
+      "p95": 4.7908172607421875,
+      "min": 0.6949350833892822,
+      "max": 4.7908172607421875
+    }
+  },
+  "trials": [
+    {
+      "fault": "heartbeat",
+      "robot": "sim-000",
+      "t_inject": 1797236659.6868467,
+      "prom_firing_s": 4.1111977100372314,
+      "am_webhook_s": 4.097466468811035
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-001",
+      "t_inject": 1797236665.0748823,
+      "prom_firing_s": 3.7347567081451416,
+      "am_webhook_s": 3.7051074504852295
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-002",
+      "t_inject": 1797236672.0830302,
+      "prom_firing_s": 4.637580394744873,
+      "am_webhook_s": 4.5869972705841064
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-003",
+      "t_inject": 1797236678.2340775,
+      "prom_firing_s": 4.463862657546997,
+      "am_webhook_s": 4.446871995925903
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-004",
+      "t_inject": 1797236684.3559358,
+      "prom_firing_s": 4.348177909851074,
+      "am_webhook_s": 4.321636199951172
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-005",
+      "t_inject": 1797236689.8385649,
+      "prom_firing_s": 3.9131553173065186,
+      "am_webhook_s": 3.838679313659668
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-006",
+      "t_inject": 1797236695.0213594,
+      "prom_firing_s": 3.715857982635498,
+      "am_webhook_s": 3.6667819023132324
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-007",
+      "t_inject": 1797236700.1566026,
+      "prom_firing_s": 5.646166563034058,
+      "am_webhook_s": 5.590186834335327
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-008",
+      "t_inject": 1797236707.3543332,
+      "prom_firing_s": 4.4605958461761475,
+      "am_webhook_s": 4.3933022022247314
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-009",
+      "t_inject": 1797236713.4657402,
+      "prom_firing_s": 4.290154695510864,
+      "am_webhook_s": 4.292706251144409
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-010",
+      "t_inject": 1797236718.9023793,
+      "prom_firing_s": 3.872089385986328,
+      "am_webhook_s": 3.854532241821289
+    },
+    {
+      "fault": "heartbeat",
+      "robot": "sim-011",
+      "t_inject": 1797236724.0284598,
+      "prom_firing_s": 3.720595359802246,
+      "am_webhook_s": 3.717132091522217
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-000",
+      "t_inject": 1797236728.8340802,
+      "prom_firing_s": 1.9693231582641602,
+      "am_webhook_s": 1.9117653369903564
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-001",
+      "t_inject": 1797236732.032282,
+      "prom_firing_s": 1.744513988494873,
+      "am_webhook_s": 1.7137060165405273
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-002",
+      "t_inject": 1797236735.1434765,
+      "prom_firing_s": 4.78967022895813,
+      "am_webhook_s": 4.7908172607421875
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-003",
+      "t_inject": 1797236741.5088377,
+      "prom_firing_s": 1.4418811798095703,
+      "am_webhook_s": 1.4240930080413818
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-004",
+      "t_inject": 1797236744.617993,
+      "prom_firing_s": 1.3802928924560547,
+      "am_webhook_s": 1.3209178447723389
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-005",
+      "t_inject": 1797236747.0963774,
+      "prom_firing_s": 0.9220640659332275,
+      "am_webhook_s": 0.8360462188720703
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-006",
+      "t_inject": 1797236749.2380295,
+      "prom_firing_s": 0.7038912773132324,
+      "am_webhook_s": 0.6949350833892822
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-007",
+      "t_inject": 1797236751.3021786,
+      "prom_firing_s": 1.7150158882141113,
+      "am_webhook_s": 1.6308557987213135
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-008",
+      "t_inject": 1797236754.542377,
+      "prom_firing_s": 1.4038939476013184,
+      "am_webhook_s": 1.391444206237793
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-009",
+      "t_inject": 1797236757.5822191,
+      "prom_firing_s": 1.4124476909637451,
+      "am_webhook_s": 1.350243330001831
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-010",
+      "t_inject": 1797236760.0876062,
+      "prom_firing_s": 0.8607125282287598,
+      "am_webhook_s": 0.8452470302581787
+    },
+    {
+      "fault": "battery",
+      "robot": "sim-011",
+      "t_inject": 1797236762.193658,
+      "prom_firing_s": 0.7752511501312256,
+      "am_webhook_s": 0.7434124946594238
+    }
+  ],
+  "time": "2026-12-14T03:26:03-0500"
+}

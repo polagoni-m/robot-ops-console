@@ -1,0 +1,10 @@
+trace_id 48f36ea71b52e2c3df202051c239250b  (8 spans, services: ['roc-api', 'roc-sim-bridge', 'roc-web'])
+offset_ms   dur_ms  span
+    0.000   12.800  roc-web: ui.confirm_command
+    3.517    2.318    roc-api: POST /api/commands/confirm
+    3.726    0.613      roc-api: fastapi.dependencies
+    4.392    1.206      roc-api: fastapi.endpoint
+    5.646    0.028      roc-api: fastapi.serialization
+    4.551    1.001    roc-api: api.command
+    4.652    0.228      roc-api: grpc.send_command
+    5.136    0.017      roc-sim-bridge: bridge.execute

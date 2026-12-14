@@ -1,0 +1,19 @@
+{
+    "boxes": 7,
+    "fps_mean": 936.0566664368388,
+    "frame_ms_p50": 1.044405,
+    "frame_ms_p95": 1.171195,
+    "frame_ms_p99": 1.681431,
+    "frames": 600,
+    "gl_renderer": "D3D12 (AMD Radeon(TM) Graphics)",
+    "gl_vendor": "Microsoft Corporation",
+    "gl_version": "4.6 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+    "height": 720,
+    "method": "QOffscreenSurface + FBO, orbiting camera, glFinish() after every frame",
+    "point_size_px": 2,
+    "points": 122320,
+    "qpa_platform": "xcb",
+    "qt_version": "5.15.13",
+    "total_s": 0.640986835,
+    "width": 1280
+}

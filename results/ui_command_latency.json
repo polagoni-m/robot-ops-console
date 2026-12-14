@@ -1,0 +1,24 @@
+{
+  "description": "Headless Chromium (Playwright). in_page: confirm/e-stop click handler -> ack HTTP response parsed (performance.now). playwright_observed: click() call -> ack rendered (includes Playwright protocol overhead).",
+  "commands": 300,
+  "in_page_ms": {
+    "n": 300,
+    "p50": 14.299999999813735,
+    "p95": 34.89999999990687,
+    "p99": 52.10000000009313,
+    "min": 8,
+    "max": 67.5,
+    "mean": 16.954000000003724
+  },
+  "playwright_observed_ms": {
+    "n": 300,
+    "p50": 64,
+    "p95": 121,
+    "p99": 139,
+    "min": 33,
+    "max": 2051,
+    "mean": 76.26333333333334
+  },
+  "robot": "demo-000 (simulated, no autopilot)",
+  "time": "2026-12-14T08:31:29.411Z"
+}

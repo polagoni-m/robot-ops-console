@@ -1,0 +1,5 @@
+netem: delay 50ms 10ms distribution normal loss 1% (each direction)
+qdisc netem 8001: root refcnt 13 limit 1000 delay 50ms  10ms loss 1%
+qdisc netem 8002: root refcnt 13 limit 1000 delay 50ms  10ms loss 1%
+50 packets transmitted, 50 received, 0% packet loss, time 2795ms
+rtt min/avg/max/mdev = 64.631/104.406/186.352/18.760 ms, pipe 4

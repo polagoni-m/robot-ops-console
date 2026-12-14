@@ -1,0 +1,19 @@
+{
+    "boxes": 7,
+    "fps_mean": 76.62158118784374,
+    "frame_ms_p50": 12.726703,
+    "frame_ms_p95": 16.18557,
+    "frame_ms_p99": 17.955894,
+    "frames": 600,
+    "gl_renderer": "llvmpipe (LLVM 20.1.2, 256 bits)",
+    "gl_vendor": "Mesa",
+    "gl_version": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+    "height": 720,
+    "method": "QOffscreenSurface + FBO, orbiting camera, glFinish() after every frame",
+    "point_size_px": 2,
+    "points": 122320,
+    "qpa_platform": "xcb",
+    "qt_version": "5.15.13",
+    "total_s": 7.830691963,
+    "width": 1280
+}
