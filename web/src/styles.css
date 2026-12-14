@@ -1,0 +1,32 @@
+:root { font-family: system-ui, sans-serif; color: #e6e9ef; background: #12151c; }
+body { margin: 0; }
+button { background: #2a3140; color: #e6e9ef; border: 1px solid #3c465a; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.primary { background: #2f6fde; border-color: #2f6fde; }
+button.danger { background: #c62828; border-color: #e53935; font-weight: 700; }
+input, select { background: #1b2030; color: #e6e9ef; border: 1px solid #3c465a; border-radius: 4px; padding: 5px; }
+.topbar { display: flex; gap: 16px; align-items: center; padding: 8px 16px; background: #1b2030; border-bottom: 1px solid #2a3140; }
+.topbar nav { display: flex; gap: 10px; flex: 1; }
+.topbar nav a { color: #9fb0cc; text-decoration: none; padding: 4px 8px; border-radius: 4px; }
+.topbar nav a.active { background: #2a3140; color: #fff; }
+main { padding: 16px; }
+.badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
+.badge.ok { background: #1b5e20; } .badge.bad { background: #7f1d1d; } .badge.warn { background: #8a6d00; }
+.grid { display: grid; grid-template-columns: 1fr 360px; gap: 16px; }
+.card { background: #1b2030; border: 1px solid #2a3140; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+.card h3 { margin: 0 0 8px; font-size: 14px; color: #9fb0cc; }
+.kv { display: grid; grid-template-columns: 120px 1fr; gap: 2px 8px; font-size: 13px; }
+.kv span:nth-child(odd) { color: #8a94a8; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #2a3140; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; }
+.dialog { background: #1b2030; border: 1px solid #3c465a; border-radius: 8px; padding: 20px; min-width: 340px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.login { max-width: 320px; margin: 12vh auto; }
+.login input { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.error { color: #ff8a80; }
+.mono { font-family: ui-monospace, monospace; }
+#map { height: 70vh; border-radius: 6px; }
+.pc-wrap { position: relative; height: 72vh; }
+.pc-wrap canvas { width: 100%; height: 100%; display: block; }
+.overlay { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.6); padding: 6px 10px; border-radius: 4px; font-size: 12px; }
