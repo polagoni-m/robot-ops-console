@@ -44,7 +44,7 @@ class Ros2Bridge(Node):
         self.last_sent = 0.0
         self.seq = 0
         self.inflight: dict[str, tuple] = {}
-        ns = f"/roc/{robot_id}"
+        ns = f"/roc/{robot_id.replace('-', '_')}"
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         self.cmd_pub = self.create_publisher(String, f"{ns}/cmd", qos)
         self.create_subscription(Odometry, f"{ns}/odom", self.on_odom, qos)

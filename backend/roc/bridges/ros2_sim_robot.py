@@ -1,13 +1,13 @@
 """Small ROS 2 simulated drone (rclpy) used instead of PX4 SITL to keep load low.
 
 Publishes at --rate-hz (default 30):
-  /roc/<id>/odom      nav_msgs/Odometry   (ENU, frame "map")
-  /roc/<id>/battery   sensor_msgs/BatteryState
-  /roc/<id>/status    std_msgs/String     JSON {mode, armed, interventions, uptime_s, mission_s, lat, lon, seq}
+  /roc/<id_with_underscores>/odom      nav_msgs/Odometry   (ENU, frame "map")
+  /roc/<id_with_underscores>/battery   sensor_msgs/BatteryState
+  /roc/<id_with_underscores>/status    std_msgs/String     JSON {mode, armed, interventions, uptime_s, mission_s, lat, lon, seq}
 Subscribes:
-  /roc/<id>/cmd       std_msgs/String     JSON {command_id, kind, params, trace}
+  /roc/<id_with_underscores>/cmd       std_msgs/String     JSON {command_id, kind, params, trace}
 Publishes acks on:
-  /roc/<id>/cmd_ack   std_msgs/String     JSON {command_id, accepted, detail, robot_stamp, trace}
+  /roc/<id_with_underscores>/cmd_ack   std_msgs/String     JSON {command_id, accepted, detail, robot_stamp, trace}
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class SimRobotNode(Node):
     def __init__(self, robot_id: str, rate_hz: float):
         super().__init__(f"roc_sim_{robot_id.replace('-', '_')}")
         self.drone = SimDrone(robot_id)
-        ns = f"/roc/{robot_id}"
+        ns = f"/roc/{robot_id.replace('-', '_')}"
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         self.odom_pub = self.create_publisher(Odometry, f"{ns}/odom", qos)
         self.bat_pub = self.create_publisher(BatteryState, f"{ns}/battery", qos)
