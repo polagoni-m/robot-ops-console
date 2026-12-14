@@ -1,0 +1,18 @@
+# Compose / k8s variant of prometheus.yml (service DNS names instead of 127.0.0.1).
+global:
+  scrape_interval: 1s
+  evaluation_interval: 1s
+  scrape_timeout: 900ms
+
+rule_files:
+  - rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["roc-alertmanager:9093"]
+
+scrape_configs:
+  - job_name: roc-api
+    static_configs:
+      - targets: ["roc-api:17000"]

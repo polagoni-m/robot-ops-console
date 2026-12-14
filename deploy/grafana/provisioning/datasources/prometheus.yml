@@ -1,0 +1,10 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: roc-prom
+    type: prometheus
+    access: proxy
+    url: ${ROC_PROM_URL}
+    isDefault: true
+    jsonData:
+      timeInterval: 1s

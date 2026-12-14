@@ -3,6 +3,7 @@
 Also exposes a small fault-injection HTTP API used by the alert-detection benchmark:
   POST /fault/{robot}/heartbeat   stop sending telemetry (stream stays open)
   POST /fault/{robot}/drain       battery drains 400x faster
+  POST /fault/{robot}/battery     battery state of charge drops to ?pct= (default 15)
   POST /fault/{robot}/clear       clear faults (and recharge to 80%)
   GET  /robots                    fault state per robot
 """
@@ -173,6 +174,12 @@ class Fleet:
             r = _get(rid)
             r.drone.drain_multiplier = multiplier
             return {"robot": rid, "t_inject": time.time(), "battery_pct": r.drone.battery}
+
+        @app.post("/fault/{rid}/battery")
+        def battery_drop(rid: str, pct: float = 15.0):
+            r = _get(rid)
+            r.drone.battery = pct
+            return {"robot": rid, "t_inject": time.time(), "battery_pct": pct}
 
         @app.post("/fault/{rid}/clear")
         def clear(rid: str):

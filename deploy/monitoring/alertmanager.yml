@@ -1,0 +1,12 @@
+route:
+  receiver: webhook
+  group_by: [alertname, robot]
+  group_wait: 0s
+  group_interval: 1s
+  repeat_interval: 1h
+receivers:
+  - name: webhook
+    webhook_configs:
+      # receiver used by scripts/bench_alerts.py; delivery failures are harmless otherwise
+      - url: http://127.0.0.1:17099/alert
+        send_resolved: false

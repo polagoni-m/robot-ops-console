@@ -1,0 +1,34 @@
+groups:
+  - name: roc-fleet-recording
+    interval: 5s
+    rules:
+      - record: roc:robot_mtbi_seconds
+        expr: roc_robot_mission_seconds_total / clamp_min(roc_robot_interventions_total, 1)
+      - record: roc:fleet_mtbi_seconds
+        expr: sum(roc_robot_mission_seconds_total) / clamp_min(sum(roc_robot_interventions_total), 1)
+      - record: roc:robots_online
+        expr: count(roc_robot_heartbeat_age_seconds < 2) or vector(0)
+      - record: roc:telemetry_msgs_per_second
+        expr: rate(roc_telemetry_messages_total[10s])
+
+  - name: roc-fleet-alerts
+    rules:
+      - alert: RobotHeartbeatLost
+        # no telemetry for >2 s (robots publish at 10-20 Hz)
+        expr: roc_robot_heartbeat_age_seconds > 2
+        for: 0s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.robot }} heartbeat lost ({{ $value | printf \"%.1f\" }} s)"
+      - alert: RobotBatteryLow
+        expr: roc_robot_battery_percent < 20
+        for: 0s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.robot }} battery {{ $value | printf \"%.0f\" }}%"
+      - alert: RobotEstopActive
+        expr: roc_robot_estop == 1
+        for: 0s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.robot }} is in e-stop"
