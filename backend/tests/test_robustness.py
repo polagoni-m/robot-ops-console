@@ -1,8 +1,14 @@
-"""Regression tests: command timeouts and bridge reconnects."""
+"""Regression tests: command timeouts, bridge reconnects, token expiry on open sockets, span ingest auth."""
 
 import time
 
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
 from conftest import FakeBridge, login, wait_for
+from roc.app import create_app
+from roc.config import Settings
 from roc.hub import Hub
 
 
@@ -54,3 +60,29 @@ def test_grpc_hello_with_invalid_robot_id_is_rejected(client):
     time.sleep(0.5)
     b.stop()
     assert 'bad"id/../x' not in client.app.state.hub.robots
+
+
+def test_websocket_closed_when_access_token_expires(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROC_GRPC_BIND", "127.0.0.1:0")
+    monkeypatch.setenv("ROC_TRACE_FILE", str(tmp_path / "api.jsonl"))
+    monkeypatch.setenv("ROC_JWT_TTL_S", "1")
+    with TestClient(create_app(Settings())) as c:
+        b = FakeBridge(c.app.state.grpc_port)  # keeps frames flowing so receive_json never blocks for long
+        b.start()
+        try:
+            tok = login(c)["authorization"].split()[1]
+            with c.websocket_connect(f"/ws/telemetry?token={tok}") as ws:
+                assert ws.receive_json()["type"] == "hello"
+                deadline = time.time() + 5
+                with pytest.raises(WebSocketDisconnect) as e:
+                    while time.time() < deadline:
+                        ws.receive_json()
+                assert e.value.code == 4401
+        finally:
+            b.stop()
+
+
+def test_ui_span_ingest_requires_login(client):
+    span = {"trace_id": "a" * 32, "span_id": "b" * 16, "name": "ui.x", "start_ms": 1.0, "end_ms": 2.0}
+    assert client.post("/api/traces/ui", json=span).status_code == 401
+    assert client.post("/api/traces/ui", json=span, headers=login(client, "viewer")).status_code == 204

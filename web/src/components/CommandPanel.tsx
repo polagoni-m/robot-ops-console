@@ -55,7 +55,7 @@ export default function CommandPanel({ session, robotId }: { session: Session; r
       latencies.push(rtt);
       setAck({ ...a, rtt_ms: rtt });
       setErr(null);
-      reportUiSpan({ trace_id: tr.traceId, span_id: tr.spanId, name, start_ms: wall0, end_ms: wall0 + (t1 - t0), attributes: { "robot.id": robotId, "command.accepted": a.accepted } });
+      reportUiSpan({ trace_id: tr.traceId, span_id: tr.spanId, name, start_ms: wall0, end_ms: wall0 + (t1 - t0), attributes: { "robot.id": robotId, "command.accepted": a.accepted } }, session.token);
     } catch (e) {
       setErr((e as Error).message);
     }

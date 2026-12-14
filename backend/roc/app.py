@@ -72,7 +72,7 @@ class UiSpan(BaseModel):
     name: str = Field(max_length=100)
     start_ms: float
     end_ms: float
-    attributes: dict[str, str | float | int | bool] = Field(default_factory=dict)
+    attributes: dict[str, str | float | int | bool] = Field(default_factory=dict, max_length=32)
 
 
 class WebRTCOffer(BaseModel):
@@ -244,7 +244,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     web_trace = Path(settings.trace_file).with_name("web.jsonl") if settings.trace_file else None
 
     @app.post("/api/traces/ui", status_code=204)
-    def ui_span(span: UiSpan):
+    def ui_span(span: UiSpan, _: User = Depends(current_user)):
         if web_trace:
             web_trace.parent.mkdir(parents=True, exist_ok=True)
             rec = {
@@ -320,6 +320,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rtask = asyncio.create_task(reader())
             try:
                 while not rtask.done():
+                    if time.time() >= claims["exp"]:
+                        # the access token expired while the socket was open: make the client log in again
+                        await ws.close(code=4401, reason="token expired")
+                        break
                     changed = [r for r in hub.robots.values() if r.version > last_version and r.telemetry]
                     if changed:
                         last_version = max(r.version for r in changed)

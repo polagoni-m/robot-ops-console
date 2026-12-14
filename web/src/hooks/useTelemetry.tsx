@@ -53,9 +53,10 @@ export function TelemetryProvider({ token, children }: { token: string; children
           setState((s) => ({ ...s, events: [msg as FleetEvent, ...s.events].slice(0, 50) }));
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         setState((s) => ({ ...s, connected: false }));
-        if (!closed) {
+        // 4401: token rejected or expired; retrying with the same token cannot succeed
+        if (!closed && ev.code !== 4401) {
           retry.current = Math.min(retry.current + 1, 5);
           timer = setTimeout(connect, 250 * 2 ** retry.current);
         }

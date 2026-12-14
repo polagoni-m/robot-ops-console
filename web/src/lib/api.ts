@@ -64,17 +64,20 @@ export function newTrace() {
   return { traceId, spanId, traceparent: `00-${traceId}-${spanId}-01` };
 }
 
-export function reportUiSpan(span: {
-  trace_id: string;
-  span_id: string;
-  name: string;
-  start_ms: number;
-  end_ms: number;
-  attributes?: Record<string, string | number | boolean>;
-}) {
+export function reportUiSpan(
+  span: {
+    trace_id: string;
+    span_id: string;
+    name: string;
+    start_ms: number;
+    end_ms: number;
+    attributes?: Record<string, string | number | boolean>;
+  },
+  token: string,
+) {
   void fetch("/api/traces/ui", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(span),
   }).catch(() => undefined);
 }
