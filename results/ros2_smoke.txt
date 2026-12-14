@@ -1,0 +1,12 @@
+# ROS 2 smoke run: scripts/stack.sh up --fleet 50 --ros --monitoring (simulated ROS 2 drone ros-001, ROS_DOMAIN_ID 76)
+# 2026-12-14T07:53:05-05:00  git 3ed78b0  ROS_DISTRO=jazzy
+## ros2 topic hz /roc/ros_001/odom (12 s window)
+average rate: 23.684
+	min: 0.020s max: 2.314s std dev: 0.14252s window: 255
+average rate: 24.220
+	min: 0.020s max: 2.314s std dev: 0.13484s window: 285
+average rate: 24.673
+	min: 0.020s max: 2.314s std dev: 0.12828s window: 315
+## API view of ros-001 and an arm command through the gRPC bridge
+summary: {"robot_id": "ros-001", "kind": "ros2-bridge", "connected": true, "heartbeat_age_s": 0.062, "mode": "IDLE"}
+arm ack: {"kind": "arm", "accepted": true, "detail": "armed", "server_ms": 2.545}
