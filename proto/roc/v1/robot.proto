@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package roc.v1;
+
+// Link between a robot bridge (ROS 2 bridge or simulated robot) and the backend.
+// The bridge opens one bidirectional stream per robot: it streams telemetry,
+// acks and log lines up; the backend streams commands down.
+service RobotLink {
+  rpc Connect(stream BridgeMessage) returns (stream BackendMessage);
+}
+
+message Hello {
+  string robot_id = 1;
+  string kind = 2;     // "sim-fleet", "ros2-bridge"
+  string version = 3;
+}
+
+message Telemetry {
+  string robot_id = 1;
+  double stamp = 2;          // unix seconds at the source
+  uint64 seq = 3;
+  double lat = 4;
+  double lon = 5;
+  double alt_m = 6;
+  double x_m = 7;
+  double y_m = 8;
+  double yaw_rad = 9;
+  double vx = 10;
+  double vy = 11;
+  double vz = 12;
+  double battery_pct = 13;
+  bool armed = 14;
+  string mode = 15;          // IDLE ARMED TAKEOFF HOLD GOTO LANDING ESTOP CHARGING
+  string status = 16;        // OK DEGRADED FAULT
+  uint64 interventions = 17;
+  double uptime_s = 18;
+  double mission_s = 19;
+}
+
+message LogLine {
+  string robot_id = 1;
+  double stamp = 2;
+  string level = 3;
+  string text = 4;
+}
+
+message CommandAck {
+  string command_id = 1;
+  string robot_id = 2;
+  bool accepted = 3;
+  string detail = 4;
+  double robot_stamp = 5;
+  map<string, string> trace = 6;
+}
+
+message BridgeMessage {
+  oneof msg {
+    Hello hello = 1;
+    Telemetry telemetry = 2;
+    CommandAck ack = 3;
+    LogLine log = 4;
+  }
+}
+
+message Command {
+  string command_id = 1;
+  string robot_id = 2;
+  string kind = 3;               // arm takeoff goto land estop
+  map<string, double> params = 4;
+  double issued_at = 5;
+  map<string, string> trace = 6; // W3C trace context (traceparent)
+  uint32 priority = 7;           // 0 = e-stop, 10 = normal
+}
+
+message BackendMessage {
+  oneof msg {
+    Command command = 1;
+  }
+}
