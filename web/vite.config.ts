@@ -11,7 +11,7 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 17173, strictPort: true, proxy },
-  preview: { port: 17173, strictPort: true, proxy },
+  server: { host: "127.0.0.1", port: 17173, strictPort: true, proxy },
+  preview: { host: "127.0.0.1", port: 17173, strictPort: true, proxy },
   build: { chunkSizeWarningLimit: 1200 },
 });
