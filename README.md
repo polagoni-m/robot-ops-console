@@ -171,3 +171,9 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 - **Map tiles.** Tests and screenshots use the offline grid tile layer. OpenStreetMap tiles load only when the browser has network access, and the map falls back after 4 tile errors.
 - **Shared machine.** All measurements were taken on one busy laptop while other jobs were running (a Buildroot cross-compile, an ML training job, Zephyr tests). They are not isolated benchmarks.
 - **Tracing** goes to per-process JSONL files through a small custom exporter. An OTLP exporter is wired up through `ROC_OTLP_ENDPOINT`, but no collector was run.
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE).
+
+The KITTI sample under `data/kitti/sample/` is not covered by the MIT License. It is derived from the KITTI raw dataset and keeps its original licence, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) (Geiger, Lenz, Stiller and Urtasun, "Vision meets Robotics: The KITTI Dataset", IJRR 2013).
