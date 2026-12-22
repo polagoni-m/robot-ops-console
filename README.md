@@ -127,7 +127,7 @@ The emulated link measured 104.4 ms average ping RTT (min 64.6, max 186.4) over 
 
 Notes:
 - **Alert timing.** The heartbeat number includes the 2 s silence threshold by design. The rest is the 1 s scrape interval, the 1 s rule evaluation and load on a shared machine. Webhook times are sometimes a few ms earlier than the "Prometheus firing" times because the bench polls the Prometheus API every 50 ms. Alert rules: `deploy/monitoring/rules.yml`.
-- **Fleet scale.** After subtracting the 20 msgs/s demo-robot baseline, the API received 101 % of the nominal 10 Hz per robot at 20 robots, but only 91–92 % at 50, 100 and 200 robots (454.6 / 500, 914.9 / 1000, 1829.9 / 2000 msgs/s; `api_received_msgs_per_s_minus_baseline`). The shortfall is **unexplained**: I did not determine whether it comes from the simulator's scheduling, the gRPC transport or the ingest side.
+- **Fleet scale.** After subtracting the 20 msgs/s demo-robot baseline, the API received 100.4 % of the nominal 10 Hz per robot at 20 robots (200.9 / 200 msgs/s), but only 91–92 % at 50, 100 and 200 robots (454.6 / 500, 914.9 / 1000, 1829.9 / 2000 msgs/s; `api_received_msgs_per_s_minus_baseline`). The shortfall is **unexplained**: I did not determine whether it comes from the simulator's scheduling, the gRPC transport or the ingest side.
 - **Qt fps.** These are offscreen render-loop numbers with no presentation or vsync. They show headroom over the 60 fps goal, not on-screen frame rate. The GPU numbers go through WSLg's Mesa d3d12 driver; the first GL path tried (plain xcb) came up as llvmpipe.
 
 ![point cloud](docs/img/pointcloud.png)
