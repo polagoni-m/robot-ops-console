@@ -1,5 +1,9 @@
 # robot-ops-console
 
+![Local CI run of the robot ops console](docs/img/demo.gif)
+
+*Local CI run of the robot ops console: protobuf generation, ruff, 45 backend pytest tests, TypeScript, ESLint, Vitest, 8 Playwright end-to-end tests against the simulated fleet and 14 C++ viewer GoogleTests (replay of the committed log `results/ci_local.log`, sped up)*
+
 A teleoperation and mission-control console for **simulated robots**. It has a browser UI and a backend, fleet observability, and a desktop C++ point-cloud viewer:
 
 - **Backend** (Python, FastAPI): JWT auth with `viewer` and `operator` roles. Live telemetry over WebSocket. A command API (arm, takeoff, goto, land, reset, e-stop) with single-use confirmation tokens and robot acks. WebRTC video through aiortc. A remote-diagnostics zip per robot. Prometheus metrics and OpenTelemetry spans.
