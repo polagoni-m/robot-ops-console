@@ -172,6 +172,10 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 - **Shared machine.** All measurements were taken on one busy laptop while other jobs were running (a Buildroot cross-compile, an ML training job, Zephyr tests). They are not isolated benchmarks.
 - **Tracing** goes to per-process JSONL files through a small custom exporter. An OTLP exporter is wired up through `ROC_OTLP_ENDPOINT`, but no collector was run.
 
+## Docs
+
+- [Design notes](docs/DESIGN_NOTES.md): pipeline, key equations, design choices and where each result comes from.
+
 ## License
 
 The code in this repository is released under the [MIT License](LICENSE).
