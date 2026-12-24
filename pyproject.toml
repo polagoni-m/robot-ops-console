@@ -20,11 +20,15 @@ dependencies = [
 
 [project.optional-dependencies]
 webrtc = ["aiortc>=1.9"]
-dev = ["grpcio-tools>=1.62", "pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.4", "websockets>=12"]
+events = ["fastapi>=0.168", "nats-py>=2.17", "asyncpg>=0.30", "opentelemetry-exporter-otlp-proto-http>=1.24"]
+dev = ["grpcio-tools>=1.62", "pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.4", "websockets>=12", "jsonschema>=4.21"]
 
 [project.scripts]
 roc-api = "roc.app:main"
 roc-sim-fleet = "roc.bridges.sim_fleet:main"
+roc-ingest = "roc.events.ingest:main"
+roc-dispatch = "roc.events.dispatch:main"
+roc-alerts = "roc.events.alerts:main"
 
 [tool.setuptools.packages.find]
 where = ["backend"]
@@ -32,6 +36,7 @@ where = ["backend"]
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 120
@@ -43,4 +48,4 @@ select = ["E", "F", "W", "I", "B", "UP", "N"]
 ignore = ["B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["roc", "conftest"]
+known-first-party = ["roc", "conftest", "helpers"]
