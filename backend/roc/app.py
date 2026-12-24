@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
 from . import __version__
-from .auth import TokenService, User, UserStore, current_user, require_operator
+from .auth import CONSOLE_ROLES, TokenService, User, UserStore, current_user, require_operator
 from .config import Settings, get_settings
 from .diagnostics import build_bundle, version_info
 from .grpc_service import start_grpc_server
@@ -87,15 +87,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tracer = setup_tracing("roc-api", settings.trace_file)
     webrtc = WebRTCManager()
     used_confirm_jti: dict[str, float] = {}
+    feed = None
+    if settings.nats_url:
+        from .events.config import EventSettings
+        from .events.console_feed import ConsoleFeed
+
+        def broadcast(ev: dict) -> None:
+            for q in list(hub.listeners):
+                q.put_nowait(ev)
+
+        feed = ConsoleFeed(EventSettings(), broadcast)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         server = await start_grpc_server(hub, settings.grpc_bind, on_telemetry=lambda _t: metrics.telemetry_msgs.inc())
         app.state.grpc_port = server.bound_port
         log.info("gRPC RobotLink listening on %s", settings.grpc_bind)
+        if feed:
+            feed.start()
         try:
             yield
         finally:
+            if feed:
+                await feed.stop()
             await webrtc.close()
             await server.stop(grace=0.5)
             shutdown_tracing()
@@ -158,6 +172,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "fleet_interventions": itv,
             "fleet_mtbi_s": mission / itv if itv else None,
             "telemetry_msgs_total": hub.telemetry_total,
+        }
+
+    # ---------------------------------------------------------------- missions (from the event services)
+    @app.get("/api/missions")
+    async def missions(_: User = Depends(current_user)):
+        return {
+            "enabled": feed is not None,
+            "connected": feed is not None and feed.connected,
+            "caught_up": feed is not None and all(feed.caught_up.values()),
+            "missions": list(feed.missions.values()) if feed else [],
+            "alerts": list(feed.alerts.values()) if feed else [],
         }
 
     # ---------------------------------------------------------------- commands
@@ -300,6 +325,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             claims = app.state.tokens.decode(token)
         except HTTPException:
             await ws.close(code=4401)
+            return
+        if claims["role"] not in CONSOLE_ROLES:
+            await ws.close(code=4403)
             return
         await ws.accept()
         metrics.ws_clients.inc()

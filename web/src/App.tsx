@@ -7,6 +7,7 @@ import MapPage from "./pages/MapPage";
 import PointCloudPage from "./pages/PointCloudPage";
 import VideoPage from "./pages/VideoPage";
 import FleetPage from "./pages/FleetPage";
+import MissionsPage from "./pages/MissionsPage";
 
 const PAGES = {
   telemetry: "Telemetry & Command",
@@ -14,6 +15,7 @@ const PAGES = {
   pointcloud: "Point Cloud",
   video: "Video",
   fleet: "Fleet Health",
+  missions: "Missions",
 } as const;
 type PageKey = keyof typeof PAGES;
 
@@ -81,6 +83,7 @@ export default function App() {
         {page === "pointcloud" && <PointCloudPage />}
         {page === "video" && <VideoPage session={session} />}
         {page === "fleet" && <FleetPage session={session} />}
+        {page === "missions" && <MissionsPage session={session} />}
       </main>
     </TelemetryProvider>
   );

@@ -29,6 +29,8 @@ class Settings:
     data_dir: str = _env("ROC_DATA_DIR", str(REPO_ROOT / "data"))
     web_dist: str = _env("ROC_WEB_DIST", "")
     enable_webrtc: str = _env("ROC_ENABLE_WEBRTC", "1")
+    # empty: the console runs on its own, without the mission services
+    nats_url: str = _env("ROC_NATS_URL", "")
 
     def __post_init__(self) -> None:
         self.http_port = int(self.http_port)
