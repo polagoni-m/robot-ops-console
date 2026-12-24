@@ -1,4 +1,5 @@
-"""JWT auth with two roles: viewer (read-only) and operator (may command robots)."""
+"""JWT auth. Console roles: viewer (read-only) and operator (may command robots).
+Reporting roles, used by the event services: robot (its own data) and gateway (forwards for many robots)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ from fastapi import Depends, HTTPException, Request, status
 
 from .config import Settings
 
-ROLES = ("viewer", "operator")
+CONSOLE_ROLES = ("viewer", "operator")
+ROLES = (*CONSOLE_ROLES, "robot", "gateway")
 _ALG = "HS256"
 
 
@@ -84,13 +86,26 @@ class TokenService:
         return jwt.encode(payload, self.secret, algorithm=_ALG), jti
 
 
-def current_user(request: Request) -> User:
+def authenticated(request: Request) -> User:
     tokens: TokenService = request.app.state.tokens
     auth = request.headers.get("authorization", "")
     if not auth.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
     claims = tokens.decode(auth.split(" ", 1)[1])
     return User(claims["sub"], claims["role"])
+
+
+def require_role(*roles: str):
+    def dep(user: User = Depends(authenticated)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"{' or '.join(roles)} role required")
+        return user
+
+    return dep
+
+
+# People, not machines: a robot or gateway token cannot read the console or the mission list.
+current_user = require_role(*CONSOLE_ROLES)
 
 
 def require_operator(user: User = Depends(current_user)) -> User:
