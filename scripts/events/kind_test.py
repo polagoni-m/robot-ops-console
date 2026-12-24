@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 os.environ["ROC_STACK"] = "kind"
+from clock import now  # noqa: E402
 from measure_env import OtherLoad, check_disk, provenance  # noqa: E402
 from stack import CONSUMERS, KUBECTL, consumer_state, query, sh  # noqa: E402
 
@@ -82,9 +83,9 @@ def trial(name: str, disturb, seconds: float) -> dict:
         [sys.executable, str(HERE / "loadgen.py"), "--run", run, "--ledger", str(ledger), "--seconds", str(seconds)]
     )
     time.sleep(4)
-    t = time.time()
+    t = now()
     disturb()
-    took, overlapped = time.time() - t, load.poll() is None
+    took, overlapped = now() - t, load.poll() is None
     assert load.wait(180) == 0
     deadline = time.time() + 90
     while time.time() < deadline and not (drained() and (time.sleep(1.5) or drained())):

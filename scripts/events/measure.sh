@@ -4,7 +4,7 @@
 #   ROC_DISK_GUARD=/:20 scripts/events/measure.sh
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-OUT=results/events
+OUT=results/events; mkdir -p $OUT .run
 C="docker compose -f deploy/events/compose.yaml"
 fresh() { $C down -v >/dev/null 2>&1; $C up -d --no-build --wait >/dev/null 2>&1 || { echo "stack did not start"; exit 1; }; }
 say() { echo "== $(date +%T) $*"; }

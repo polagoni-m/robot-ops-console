@@ -27,6 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
+from clock import now
 from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
 from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, ROOT, cid, consumer_state, dlq_tool, get_json, psql, query, sh
 
@@ -45,12 +46,12 @@ class Sampler(threading.Thread):
 
     def run(self) -> None:
         while not self.stop:
-            t = time.time()
+            t = now()
             try:
                 self.rows.append((t, consumer_state(timeout=0.5)))
             except (OSError, ValueError, KeyError):
                 pass
-            time.sleep(max(0.0, 0.05 - (time.time() - t)))
+            time.sleep(max(0.0, 0.05 - (now() - t)))
 
     def lag(self, row: dict) -> int:
         return sum(row[c]["lag"] for c in CONSUMERS if c in row)
@@ -342,24 +343,24 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
         time.sleep(4.0)
         steady = [r for _, r in s.rows[len(s.rows) // 2 :]]
         base = {c: max([r[c]["lag"] for r in steady if c in r] + [5]) for c in CONSUMERS}
-        t_fault = time.time()
+        t_fault = now()
         trial.inject()
         if getattr(trial, "after_load", False):
             load.wait(120)
         else:
             time.sleep(trial.down_s)
         acked = {c: v["acked"] for c, v in s.rows[-1][1].items()} if s.rows else {}
-        trial_heal_start = time.time()
+        trial_heal_start = now()
         trial.heal()
-        t_heal = time.time() if name.startswith(("poison", "duplicated")) else trial_heal_start
+        t_heal = now() if name.startswith(("poison", "duplicated")) else trial_heal_start
         load.wait(180)
         assert load.returncode == 0, "load generator failed"
         drained = None
-        deadline = time.time() + 120
-        while time.time() < deadline:
+        deadline = now() + 120
+        while now() < deadline:
             time.sleep(0.25)
             try:
-                quiet = [r for t, r in s.rows if t > time.time() - 1.0]
+                quiet = [r for t, r in s.rows if t > now() - 1.0]
                 if len(quiet) > 5 and all(s.lag(r) == 0 for r in quiet) and outbox_pending() == 0:
                     drained = True
                     break
@@ -469,7 +470,7 @@ def main() -> int:
         for i in range(a.trials):
             for attempt in range(MAX_REPEATS + 1):
                 check_disk()
-                other, t0 = OtherLoad(), time.time()
+                other, t0 = OtherLoad(), now()
                 r = run_trial(name, a.seconds, a.vehicles, seed=1000 + i)
                 r["other_load"] = other.result()
                 if not (r["ok"] and r["other_load"]["disturbed"] and attempt < MAX_REPEATS):
@@ -480,7 +481,7 @@ def main() -> int:
             bad += not r["ok"]
             print(
                 f"{'ok  ' if r['ok'] else 'FAIL'} {name} {i + 1}/{a.trials} sent={r['events_sent']} peak={r['peak_backlog']} "
-                f"recovery={r['recovery_s']} drain={r['drain_s']} ({time.time() - t0:.0f} s) {r['examples'] or ''}",
+                f"recovery={r['recovery_s']} drain={r['drain_s']} ({now() - t0:.0f} s) {r['examples'] or ''}",
                 flush=True,
             )
         out["scenarios"][name] = {

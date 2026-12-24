@@ -5,8 +5,8 @@
 
 Open loop: every request has a scheduled time and is sent then, whatever happened to the earlier ones. Latency
 counts from the scheduled time, so waiting caused by a slow system is included. The end of the measurement is
-the commit timestamp PostgreSQL recorded for the transaction that contains the effect. All containers and this
-script read the same kernel clock.
+the commit timestamp PostgreSQL recorded for the transaction that contains the effect, converted to this script's
+clock (clock.py).
 
   telemetry  readings/s in requests of 10, from 100 robots. Reading scheduled -> robot state committed by alerts.
   missions   create and assign commands over REST, then progress events, all at the same rate.
@@ -34,6 +34,7 @@ import time
 import uuid
 from pathlib import Path
 
+from clock import WallClock, now
 from httpc import Client, NoAnswer
 from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
 from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, cid, consumer_state, get_json, login, query
@@ -89,11 +90,11 @@ class DiskProbe(threading.Thread):
 
     def run(self) -> None:
         while True:
-            t = time.time()
+            t = now()
             self.f.seek(0)
             self.f.write(b"x" * 4096)
             os.fdatasync(self.f.fileno())
-            self.rows.append((t, time.time() - t))
+            self.rows.append((t, now() - t))
             time.sleep(0.1)
 
     def since(self, t0: float) -> dict:
@@ -110,24 +111,24 @@ def pct(xs: list[float]) -> dict:
 
 
 async def open_loop(n: int, per_s: float, send) -> tuple[float, list[float]]:
-    """Call send(i, scheduled wall time) for i in 0..n-1 at a fixed rate. Returns start and how late each send began."""
+    """Call send(i, scheduled time) for i in 0..n-1 at a fixed rate. Returns start and how late each send began."""
     late, tasks = [], []
-    t0, w0 = time.monotonic() + 0.05, time.time() + 0.05
+    t0 = now() + 0.05
     for i in range(n):
         due = i / per_s
-        delay = t0 + due - time.monotonic()
+        delay = t0 + due - now()
         if delay > 0:
             await asyncio.sleep(delay)
-        late.append(time.monotonic() - t0 - due)
-        tasks.append(asyncio.create_task(send(i, w0 + due)))
+        late.append(now() - t0 - due)
+        tasks.append(asyncio.create_task(send(i, t0 + due)))
     await asyncio.gather(*tasks)
-    return w0, late
+    return t0, late
 
 
 async def drained(timeout: float = 240.0) -> float:
     """Seconds until nothing is queued any more."""
-    t0 = time.time()
-    while time.time() - t0 < timeout:
+    t0 = now()
+    while now() - t0 < timeout:
         st = await asyncio.to_thread(consumer_state)
         if len([c for c in CONSUMERS if c in st]) == 4 and all(st[c]["lag"] == 0 for c in CONSUMERS):
             pend = sum(
@@ -135,14 +136,14 @@ async def drained(timeout: float = 240.0) -> float:
                 for d in ("dispatch", "alerts")
             )
             if pend == 0:
-                return time.time() - t0
+                return now() - t0
         await asyncio.sleep(0.2)
     raise RuntimeError("the backlog did not drain")
 
 
-async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter) -> dict:
+async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter, wall: WallClock) -> dict:
     run = f"b{uuid.uuid4().hex[:7]}"
-    client, answered, refused = Client(INGEST, timeout=30), [], []
+    client, answered, refused, due_at = Client(INGEST, timeout=30), [], [], {}
     seqs = [0] * ROBOTS
     n = int(rate * seconds / BATCH)
 
@@ -151,33 +152,36 @@ async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter) -
         for k in range(BATCH):
             r = (i * BATCH + k) % ROBOTS
             seqs[r] += 1
+            cid = uuid.uuid4().hex
+            due_at[f"{run}-{r:03d}.{cid}"] = due
             readings.append(
-                {"event_id": uuid.uuid4().hex, "robot_id": f"{run}-{r:03d}", "seq": seqs[r], "stamp": due, "lat": 42.34,
+                {"event_id": cid, "robot_id": f"{run}-{r:03d}", "seq": seqs[r], "stamp": time.time(), "lat": 42.34,
                  "lon": -71.09, "battery_pct": 80.0, "status": "OK", "mission_id": None}
             )  # fmt: skip
         try:
             status, _, _ = await client.request("POST", "/v1/telemetry", {"readings": readings}, gw)
         except NoAnswer:
             status = 0
-        (answered if status == 202 else refused).append((due, time.time() - due, status))
+        (answered if status == 202 else refused).append((due, now() - due, status))
 
     a = cpu.read()
-    started = time.time()
+    started = now()
     w0, late = await open_loop(n, rate / BATCH, send)
     end = w0 + seconds
-    await asyncio.sleep(max(0.0, end - time.time()))
-    usage = CpuMeter.diff(a, cpu.read(), time.time() - started)
+    await asyncio.sleep(max(0.0, end - now()))
+    usage = CpuMeter.diff(a, cpu.read(), now() - started)
     drain = await drained()
     client.close()
     rows = query(
         "alerts",
-        "SELECT source_time AS s, extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8 AS c FROM inbox "
+        "SELECT event_id AS id, extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8 AS c FROM inbox "
         f"WHERE consumer = 'alerts-telemetry' AND event_id LIKE '{run}-%'",
     )
     accepted = BATCH * len(answered)
     if not refused and len(rows) != accepted:
         raise RuntimeError(f"{accepted} readings accepted, {len(rows)} effects")
-    in_time = sum(r["c"] <= end for r in rows)
+    done = {r["id"]: wall.raw(r["c"]) for r in rows}
+    in_time = sum(c <= end for c in done.values())
     return {
         "offered_per_s": rate,
         "requests": n,
@@ -186,7 +190,7 @@ async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter) -
         "effects": len(rows),
         "committed_per_s": round(in_time / seconds, 1),
         "sustained": in_time >= SUSTAINED * n * BATCH,
-        "end_to_end": pct([r["c"] - r["s"] for r in rows]),
+        "end_to_end": pct([c - due_at[i] for i, c in done.items()]),
         "http": pct([x[1] for x in answered]),
         "drain_s": round(drain, 2),
         "send_lateness_p99_ms": pct(late)["p99_ms"],
@@ -194,7 +198,7 @@ async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter) -
     }
 
 
-async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: CpuMeter) -> dict:
+async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: CpuMeter, wall: WallClock) -> dict:
     """n missions: n creates, n assigns, then 3n progress events, each phase at the same rate."""
     run = f"b{uuid.uuid4().hex[:7]}"
     ingest, dispatch = Client(INGEST, timeout=30), Client(DISPATCH, timeout=30)
@@ -224,14 +228,14 @@ async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: Cp
         )
         assert status == 201, (status, j)
         ids[i] = j["mission_id"]
-        commands.append(time.time() - due)
+        commands.append(now() - due)
 
     async def assign(i, due):
         status, j = await until_answered(
             dispatch, f"/v1/missions/{ids[i]}/assign", {"robot_id": f"{run}-{i:05d}"}, {**op, "If-Match": '"1"'}
         )
         assert status == 200, (status, j)
-        commands.append(time.time() - due)
+        commands.append(now() - due)
 
     due_at: dict[tuple[str, str], float] = {}
 
@@ -243,7 +247,7 @@ async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: Cp
             "robot_id": f"{run}-{i % n:05d}",
             "mission_id": ids[i % n],
             "phase": phase,
-            "stamp": due,
+            "stamp": time.time(),
         }
         status, j = await until_answered(ingest, "/v1/progress", p, gw)
         assert status == 202, (status, j)
@@ -252,23 +256,23 @@ async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: Cp
     await open_loop(n, rate, assign)
     await drained()
     a = cpu.read()
-    started = time.time()
+    started = now()
     w0, late = await open_loop(3 * n, rate, report)
     end = w0 + 3 * n / rate
-    await asyncio.sleep(max(0.0, end - time.time()))
-    usage = CpuMeter.diff(a, cpu.read(), time.time() - started)
+    await asyncio.sleep(max(0.0, end - now()))
+    usage = CpuMeter.diff(a, cpu.read(), now() - started)
     drain = await drained()
     ingest.close()
     dispatch.close()
     commit = "extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8 AS c"
     at_dispatch = {
-        (r["mission_id"], r["state"]): r["c"]
+        (r["mission_id"], r["state"]): wall.raw(r["c"])
         for r in query(
             "dispatch", f"SELECT mission_id, state, {commit} FROM mission_history WHERE robot_id LIKE '{run}-%'"
         )
     }
     at_alerts = {
-        (r["mission_id"], r["state"]): r["c"]
+        (r["mission_id"], r["state"]): wall.raw(r["c"])
         for r in query(
             "alerts", f"SELECT mission_id, state, {commit} FROM robot_timeline WHERE robot_id LIKE '{run}-%'"
         )
@@ -296,7 +300,7 @@ def spread(xs: list[float]) -> dict:
     return {"median": round(statistics.median(xs), 1), "min": round(min(xs), 1), "max": round(max(xs), 1)}
 
 
-async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[str, ...]) -> dict:
+async def ramp(wall: WallClock, name: str, rates: list[float], repeats: int, step, keys: tuple[str, ...]) -> dict:
     """Raise the rate until a step is not sustained in any repeat, then do one more to see the plateau."""
     out, over = [], 0
     disk = DiskProbe(Path(".run/flush_probe"))
@@ -307,9 +311,13 @@ async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[st
             for attempt in range(MAX_REPEATS + 1):
                 check_disk()
                 await asyncio.sleep(2)
-                other, t0 = OtherLoad(), time.time()
+                other, t0 = OtherLoad(), now()
                 r = await step(rate)
                 r["other_load"] = other.result()
+                r["wall_clock_steps_ms"] = [round(1000 * x) for t, x in wall.steps if t >= t0]
+                if wall.went_back(t0):  # commit stamps are ambiguous
+                    r["other_load"]["disturbed"] = True
+                wall.forget()
                 r["disk_flush"] = disk.since(t0)
                 if not r["other_load"]["disturbed"] or attempt == MAX_REPEATS:
                     break
@@ -356,7 +364,7 @@ async def main() -> None:
     a = p.parse_args()
     for base in (INGEST, DISPATCH, ALERTS):
         get_json(f"{base}/readyz")
-    gw, op, cpu = login("gateway"), login("operator"), CpuMeter()
+    gw, op, cpu, wall = login("gateway"), login("operator"), CpuMeter(), WallClock()
     monitors = {
         b: get_json(f"http://127.0.0.1:{p}/varz")["jetstream"]["config"]
         for b, p in (("core", 18222), ("telemetry", 18223))
@@ -380,15 +388,21 @@ async def main() -> None:
     if a.only != "missions":
         rates = [float(x) for x in a.telemetry_rates.split(",")]
         out["telemetry"] = await ramp(
-            "telemetry", rates, a.repeats, lambda r: telemetry_step(r, a.seconds, gw, cpu), ("end_to_end", "http")
+            wall,
+            "telemetry",
+            rates,
+            a.repeats,
+            lambda r: telemetry_step(r, a.seconds, gw, cpu, wall),
+            ("end_to_end", "http"),
         )
     if a.only != "telemetry":
         rates = [float(x) for x in a.mission_rates.split(",")]
         out["missions"] = await ramp(
+            wall,
             "missions",
             rates,
             a.repeats,
-            lambda r: missions_step(r, a.seconds, gw, op, cpu),
+            lambda r: missions_step(r, a.seconds, gw, op, cpu, wall),
             ("command", "progress", "full_path"),
         )
     a.out.parent.mkdir(parents=True, exist_ok=True)

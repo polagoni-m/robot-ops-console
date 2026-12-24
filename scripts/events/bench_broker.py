@@ -16,11 +16,11 @@ import json
 import os
 import statistics
 import subprocess
-import time
 import uuid
 from pathlib import Path
 
 import nats
+from clock import now
 from measure_env import OtherLoad, check_disk
 from nats.js import api
 
@@ -52,18 +52,18 @@ async def one(sync: str, retention: str) -> dict:
             async with gate:
                 await js.publish("b", body)
 
-        t = time.perf_counter()
+        t = now()
         await asyncio.gather(*(pub() for _ in range(n)))
-        published = n / (time.perf_counter() - t)
+        published = n / (now() - t)
         sub = await js.pull_subscribe_bind("c", stream="B")
-        t, got = time.perf_counter(), 0
+        t, got = now(), 0
         while got < n:
             for m in await sub.fetch(min(200, n - got), timeout=10):
                 await m.ack()
                 got += 1
         while (await js.consumer_info("B", "c")).num_ack_pending:
             await asyncio.sleep(0.005)
-        consumed = n / (time.perf_counter() - t)
+        consumed = n / (now() - t)
         await nc.close()
         return {"publish_per_s": published, "consume_per_s": consumed}
     finally:
@@ -76,9 +76,9 @@ def fsync_ms(directory: Path, n: int = 500) -> dict:
     with f.open("wb", buffering=0) as h:
         for _ in range(n):
             h.write(b"x" * 4096)
-            t = time.perf_counter()
+            t = now()
             os.fdatasync(h.fileno())
-            out.append(1000 * (time.perf_counter() - t))
+            out.append(1000 * (now() - t))
     f.unlink()
     out.sort()
     return {"n": n, "p50_ms": round(out[n // 2], 2), "p99_ms": round(out[int(n * 0.99)], 2)}

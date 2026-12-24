@@ -20,6 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
+from clock import now
 from httpc import Client, NoAnswer
 from stack import DISPATCH, INGEST, login
 
@@ -32,7 +33,7 @@ class Ledger:
         self.f = path.open("w", buffering=1 << 16)
 
     def write(self, kind: str, **kw) -> None:
-        self.f.write(json.dumps({"t": time.time(), "k": kind, **kw}) + "\n")
+        self.f.write(json.dumps({"t": now(), "k": kind, **kw}) + "\n")
 
     def close(self) -> None:
         self.f.close()
