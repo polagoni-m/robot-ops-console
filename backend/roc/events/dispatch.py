@@ -30,7 +30,7 @@ from .envelope import (
     PermanentError,
 )
 from .sequencing import Sequencer
-from .stateful import Runtime, add_ordering_routes
+from .stateful import Runtime, add_ordering_routes, answer_503_when_database_is_down
 from .web import create_service, serve
 
 log = logging.getLogger("roc.events.dispatch")
@@ -265,6 +265,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     app = create_service("dispatch", settings, metrics, startup, shutdown, rt.checks)
     app.state.runtime = rt
     add_ordering_routes(app, rt)
+    answer_503_when_database_is_down(app)
 
     def reply(resp: Response, m: asyncpg.Record) -> dict:
         resp.headers["ETag"] = f'"{m["version"]}"'

@@ -7,6 +7,7 @@ import logging
 
 import asyncpg
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 
 from ..auth import User, require_operator
 from . import outbox, telemetry
@@ -86,6 +87,18 @@ class Runtime:
             except Exception:
                 log.exception("prune failed")
             await asyncio.sleep(PRUNE_EVERY_S)
+
+
+def answer_503_when_database_is_down(app: FastAPI) -> None:
+    """The outcome is unknown (the connection may have died during the commit), so ask for a retry. That is
+    safe: creating is keyed by Idempotency-Key and every other change by the version it was based on."""
+
+    async def handler(_req, exc: Exception):
+        log.warning("database unavailable during a request (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "database unavailable; try again"}, 503, {"Retry-After": "1"})
+
+    for cls in UNAVAILABLE:
+        app.add_exception_handler(cls, handler)
 
 
 def add_ordering_routes(app: FastAPI, rt: Runtime) -> None:

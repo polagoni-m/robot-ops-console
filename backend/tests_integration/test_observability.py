@@ -8,8 +8,10 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from conftest import until
+from conftest import PASSWORDS, ROOT, docker, until
 from helpers import GW, OP, get_mission, mission_event, new_mission, reading, send_mission
+from roc.events import topology
+from roc.events.broker import Broker
 from roc.events.console_feed import ConsoleFeed
 
 
@@ -106,3 +108,51 @@ async def test_console_view_survives_a_lost_connection_and_a_restart(world):
         assert (await get_mission(d, ms[0]["mission_id"]))["version"] == fresh.missions[ms[0]["mission_id"]]["version"]
         await fresh.stop()
         await asyncio.sleep(0)
+
+
+async def test_console_view_follows_again_after_the_broker_was_killed(world):
+    """SIGKILL and restart the server while the feed is running. The view has to say so and then catch up."""
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = [f"-eNATS_{u.upper()}_PASSWORD={p}" for u, p in PASSWORDS.items()]
+    conf = ROOT / "deploy/events/nats.conf"
+    c = docker(
+        "run", "-d", "-p", f"127.0.0.1:{port}:4222", "-eNATS_SYNC_INTERVAL=always", *env, "-v", "/data",
+        "-v", f"{conf}:/etc/nats/nats.conf:ro", "nats:2.14.11-alpine", "-c", "/etc/nats/nats.conf",
+    )  # fmt: skip
+    url = {"nats_url": f"nats://127.0.0.1:{port}"}
+    admin = Broker(world.settings("admin", **url), "t")
+    feed = ConsoleFeed(world.settings("console", publish_timeout_s=0.5, **url), lambda e: None)
+    try:
+        await admin.connect()
+        await topology.ensure_topology(admin.js)
+        feed.start()
+        await send_mission(admin, mission_event("r1", 1, mission="m-1"))
+
+        async def seen():
+            return sorted(feed.missions)
+
+        await until(seen, lambda s: s == ["m-1"])
+        await until(_attr(feed, "live"))
+        docker("kill", "-s", "KILL", c)
+        await until(_attr(feed, "live"), lambda v: v is False, what="the view to admit it is stale")
+        await asyncio.sleep(1.5)  # long enough for a resubscribe attempt to time out
+        docker("start", c)
+        await until(_attr(admin, "connected"))
+        await send_mission(admin, mission_event("r1", 2, mission="m-2"))
+        await until(seen, lambda s: s == ["m-1", "m-2"], timeout=15, what="the feed to resume")
+        await until(_attr(feed, "live"))
+    finally:
+        await feed.stop()
+        await admin.close()
+        docker("rm", "-f", "-v", c)
+
+
+def _attr(obj, name):
+    async def f():
+        return getattr(obj, name)
+
+    return f

@@ -105,6 +105,11 @@ class Consumer:
                 log.warning("fetch failed (%s)", type(e).__name__, extra={"ctx": {"consumer": self.spec.durable}})
                 await asyncio.sleep(0.25)
                 continue
+            except Exception:
+                log.exception("fetch error", extra={"ctx": {"consumer": self.spec.durable}})
+                sub = None
+                await asyncio.sleep(0.25)
+                continue
             try:
                 await self.process(msgs)
             except Exception:

@@ -88,6 +88,43 @@ def settings_for(infra: Infra, user: str, db: str = "", **over) -> EventSettings
     return s
 
 
+class Proxy:
+    """TCP forwarder in front of a server. cut() drops every connection and refuses new ones."""
+
+    def __init__(self, port: int):
+        self.target, self.server, self.port, self.pairs = port, None, 0, set()
+
+    async def open(self) -> None:
+        self.server = await asyncio.start_server(self._serve, "127.0.0.1", self.port)
+        self.port = self.server.sockets[0].getsockname()[1]
+
+    async def cut(self) -> None:
+        self.server.close()
+        for w in list(self.pairs):
+            w.transport.abort()
+
+    async def _serve(self, r, w):
+        try:
+            r2, w2 = await asyncio.open_connection("127.0.0.1", self.target)
+        except OSError:
+            w.transport.abort()
+            return
+        self.pairs |= {w, w2}
+
+        async def pump(src, dst):
+            try:
+                while data := await src.read(65536):
+                    dst.write(data)
+                    await dst.drain()
+            except OSError:
+                pass
+            finally:
+                dst.close()
+
+        await asyncio.gather(pump(r, w2), pump(r2, w))
+        self.pairs -= {w, w2}
+
+
 class Service:
     def __init__(self, app):
         self.app = app
@@ -146,6 +183,16 @@ class World:
             yield conn
         finally:
             await conn.close()
+
+    @asynccontextmanager
+    async def cuttable_database(self, name: str):
+        """A proxy in front of PostgreSQL and the setting that sends a service through it."""
+        proxy = Proxy(self.infra.pg_port)
+        await proxy.open()
+        try:
+            yield proxy, self.infra.dsn(self.db[name]).replace(f":{self.infra.pg_port}/", f":{proxy.port}/")
+        finally:
+            await proxy.cut()
 
     async def lag(self, durable: str) -> int:
         i = await self.admin.js.consumer_info(topology.CONSUMERS[durable].stream, durable)

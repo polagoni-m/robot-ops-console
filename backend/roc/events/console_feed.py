@@ -51,6 +51,10 @@ class ConsoleFeed:
     def connected(self) -> bool:
         return self.broker.connected
 
+    @property
+    def live(self) -> bool:
+        return self.connected and all(self.caught_up.values())
+
     def apply(self, ev: Event) -> bool:
         """Returns True if the event changed the view."""
         d = ev.data.model_dump()
@@ -80,33 +84,34 @@ class ConsoleFeed:
             del self.missions[k]
 
     async def _follow(self, stream: str) -> None:
-        sub = None
+        """Keep following whatever happens: nobody awaits this task, so an exception that ended it would go
+        unseen and leave a view that looks current and never changes again."""
         while True:
             try:
-                if sub is None:
-                    sub = await self._subscribe(stream)
+                sub = await self._subscribe(stream)
+                await self._read(stream, sub)
+            except (nats.errors.Error, asyncio.TimeoutError, OSError) as e:
+                log.warning("feed interrupted (%s)", type(e).__name__, extra={"ctx": {"stream": stream}})
+            except Exception:
+                log.exception("feed error", extra={"ctx": {"stream": stream}})
+            self.caught_up[stream] = False
+            await asyncio.sleep(0.25)
+
+    async def _read(self, stream: str, sub) -> None:
+        while True:
+            try:
                 msgs = await sub.fetch(1, timeout=1.0)
-                try:
-                    msgs += await sub.fetch(255, timeout=0.005)
-                except asyncio.TimeoutError:
-                    pass
             except nats.js.errors.FetchDisconnectedError:
-                sub = None
-                await asyncio.sleep(0.25)
-                continue
+                raise
             except asyncio.TimeoutError:
-                self.caught_up[stream] = True
-                # an ephemeral consumer does not survive every broker restart: check it is still there
-                try:
-                    await sub.consumer_info()
-                except (nats.errors.Error, asyncio.TimeoutError):
-                    sub = None
+                # Quiet, or the consumer is gone: it is ephemeral and need not survive a broker restart.
+                if (await sub.consumer_info()).num_pending == 0:
+                    self.caught_up[stream] = True
                 continue
-            except (nats.errors.Error, OSError) as e:
-                log.warning("feed interrupted (%s)", type(e).__name__)
-                sub = None
-                await asyncio.sleep(0.25)
-                continue
+            try:
+                msgs += await sub.fetch(255, timeout=0.005)
+            except asyncio.TimeoutError:
+                pass
             for m in msgs:
                 self._handle(stream, m)
 

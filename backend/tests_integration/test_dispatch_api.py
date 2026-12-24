@@ -161,5 +161,25 @@ async def test_ready_and_live(world):
         assert (await d.http.get("/healthz")).status_code == 200, "a broker outage must not restart the service"
 
 
+async def test_database_outage_is_a_retryable_503_and_the_retry_does_not_repeat_the_effect(world):
+    async with world.cuttable_database("dispatch") as (db, dsn), world.service("dispatch", pg_dsn=dsn) as d:
+        h = {**OP, "Idempotency-Key": uuid.uuid4().hex}
+        body = {"pickup": "a", "dropoff": "b"}
+        await db.cut()
+        for _ in range(3):
+            r = await post(d, "/v1/missions", body, h)
+            assert r.status_code == 503 and r.headers["retry-after"] == "1"
+        assert (await d.http.get("/readyz")).json()["checks"]["database"] is False
+        assert (await d.http.get("/healthz")).status_code == 200
+        await db.open()
+
+        async def create():
+            return (await post(d, "/v1/missions", body, h)).status_code
+
+        assert await until(create, lambda s: s != 503) == 201
+        assert await create() == 200
+        assert await d.pool.fetchval("SELECT count(*) FROM missions") == 1
+
+
 async def _status(d, path) -> int:
     return (await d.http.get(path)).status_code

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-import asyncpg
-
 from helpers import GW, OP, get_mission, new_mission, progress, reading, robot_state, send, telemetry_event
 from roc.events import topology
 from roc.events.consumer import Consumer, prune_inbox
@@ -141,21 +139,23 @@ async def test_malformed_and_unknown_version_go_to_the_dead_letter_stream_at_onc
 
 
 async def test_database_outage_does_not_fill_the_dead_letter_stream(world):
-    async with world.service("alerts") as a, world.connect("alerts") as other:
-        assert other
-        name = world.db["alerts"]
-        su = await asyncpg.connect(world.infra.dsn("postgres"))
-        await su.execute(f'ALTER DATABASE "{name}" ALLOW_CONNECTIONS false')
-        await su.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", name)
-        for n in range(1, 21):
-            await send(world.admin, topology.telemetry_subject("r1"), telemetry_event("r1", n))
-        await asyncio.sleep(2.0)
-        assert await world.lag("alerts-telemetry") == 20
-        await su.execute(f'ALTER DATABASE "{name}" ALLOW_CONNECTIONS true')
-        await su.close()
+    """The outage outlasts max_attempts retries many times over; none of them may count."""
+    async with world.cuttable_database("alerts") as (db, dsn), world.service("alerts", pg_dsn=dsn) as a:
+        subj = topology.telemetry_subject("r1")
+        await send(world.admin, subj, telemetry_event("r1", 1))
         await world.settled("alerts-telemetry")
-        assert (await robot_state(a, "r1"))["readings"] == 20
+        await db.cut()
+        for n in range(2, 22):
+            await send(world.admin, subj, telemetry_event("r1", n))
+        await asyncio.sleep(2.5)
+        assert await world.lag("alerts-telemetry") == 20
+        await db.open()
+        await world.settled("alerts-telemetry")
+        assert (await robot_state(a, "r1"))["readings"] == 21
         assert await entries(world.admin.js, "DLQ_TELEMETRY") == []
+        assert await a.pool.fetchval("SELECT count(*) FROM failed_attempts") == 0
+        m = await world.admin.js.consumer_info("TELEMETRY", "alerts-telemetry")
+        assert m.delivered.consumer_seq < 100, "it paused instead of spinning through redeliveries"
 
 
 async def test_late_replay_is_ignored_until_the_window_ends_and_refused_after_it(world):

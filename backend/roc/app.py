@@ -180,7 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "enabled": feed is not None,
             "connected": feed is not None and feed.connected,
-            "caught_up": feed is not None and all(feed.caught_up.values()),
+            "caught_up": feed is not None and feed.live,
             "missions": list(feed.missions.values()) if feed else [],
             "alerts": list(feed.alerts.values()) if feed else [],
         }
