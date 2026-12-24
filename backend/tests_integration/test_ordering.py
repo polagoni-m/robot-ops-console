@@ -5,7 +5,8 @@ from __future__ import annotations
 import random
 
 from conftest import until
-from helpers import OP, mission_event, robot_state, send_mission, timeline
+from helpers import OP, mission_event, robot_state, send, send_mission, telemetry_event, timeline
+from roc.events import topology
 from roc.events.dlq import entries, replay
 
 
@@ -101,3 +102,13 @@ async def test_failure_of_a_held_event_is_not_blamed_on_the_event_that_filled_th
         assert "injected" in row["error"]
         await db.execute("ALTER TABLE robot_timeline DROP CONSTRAINT injected")
         await until(lambda: timeline(a, "r1"), lambda t: t == [1, 2], what="the sweeper to retry")
+
+
+async def test_late_readings_are_counted_and_do_not_overwrite_newer_state(world):
+    async with world.service("alerts") as a:
+        for seq, status in ((3, "OK"), (1, "OK"), (2, "FAULT")):
+            await send(world.admin, topology.telemetry_subject("r1"), telemetry_event("r1", seq, status=status))
+            await world.settled("alerts-telemetry")
+        s = await robot_state(a, "r1")
+        assert (s["last_seq"], s["status"], s["readings"], s["late_readings"]) == (3, "OK", 3, 2)
+        assert await a.pool.fetchval("SELECT count(*) FROM alerts") == 0, "an old fault is not a current one"

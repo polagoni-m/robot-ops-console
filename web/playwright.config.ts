@@ -21,5 +21,6 @@ export default defineConfig({
   projects: [
     { name: "e2e", testMatch: /.*\.spec\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "bench", testMatch: /bench\/.*\.bench\.ts/, timeout: 600_000, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "events", testMatch: /events\/.*\.events\.ts/, use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
   ],
 });

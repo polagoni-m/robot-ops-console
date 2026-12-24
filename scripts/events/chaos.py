@@ -8,8 +8,9 @@ events are flowing, removes it, waits for the backlog to drain and runs check.py
 
   recovery_s  from removing the fault until the affected part does useful work again: a consumer's
               acknowledged position moves, or ingest answers 202
-  drain_s     from removing the fault until every consumer is within its pre-fault lag for a full second
-              and the outboxes are empty. The load keeps running meanwhile.
+  drain_s     from removing the fault until, after recovery, every consumer stays within its own pre-fault
+              lag for a full second. The load keeps running meanwhile. Then the run ends, everything must
+              drain to zero, and the outboxes must be empty.
 """
 
 from __future__ import annotations
@@ -118,10 +119,17 @@ CREATE OR REPLACE FUNCTION injected_delay() RETURNS trigger LANGUAGE plpgsql AS
 $$ BEGIN PERFORM pg_sleep(0.02); RETURN NEW; END $$;
 CREATE TRIGGER injected_delay BEFORE UPDATE ON robot_state FOR EACH ROW EXECUTE FUNCTION injected_delay();
 """
+# The next event of the robot, whatever it is: the lock keeps the position from moving while the trigger goes in.
 POISON_SQL = """
-CREATE OR REPLACE FUNCTION injected_poison() RETURNS trigger LANGUAGE plpgsql AS
-$$ BEGIN IF NEW.robot_id = '{robot}' AND NEW.robot_seq = {seq} THEN RAISE EXCEPTION 'injected poison'; END IF; RETURN NEW; END $$;
+BEGIN;
+LOCK TABLE robot_timeline IN SHARE ROW EXCLUSIVE MODE;
+DO $do$ BEGIN EXECUTE format($f$
+  CREATE OR REPLACE FUNCTION injected_poison() RETURNS trigger LANGUAGE plpgsql AS
+  $$ BEGIN IF NEW.robot_id = '{robot}' AND NEW.robot_seq = %s THEN RAISE EXCEPTION 'injected poison'; END IF; RETURN NEW; END $$
+$f$, (SELECT max(robot_seq) + 1 FROM robot_timeline WHERE robot_id = '{robot}')); END $do$;
 CREATE TRIGGER injected_poison BEFORE INSERT ON robot_timeline FOR EACH ROW EXECUTE FUNCTION injected_poison();
+SELECT max(robot_seq) + 1 FROM robot_timeline WHERE robot_id = '{robot}';
+COMMIT;
 """
 
 
@@ -193,15 +201,15 @@ class Poison(Trial):
     def inject(self):
         rows = query(
             "alerts",
-            f"SELECT robot_id, max(robot_seq) AS s FROM robot_timeline WHERE robot_id LIKE '{self.run}-%' GROUP BY 1",
+            f"SELECT robot_id FROM robot_timeline WHERE robot_id LIKE '{self.run}-%' GROUP BY 1",
         )
         busy = {
             r["robot_id"]
             for r in query("alerts", "SELECT robot_id FROM alerts WHERE rule = 'ROBOT_FAULT' AND state = 'OPEN'")
         }
         r = min((r for r in rows if r["robot_id"] not in busy), key=lambda r: r["robot_id"])
-        self.robot, self.seq = r["robot_id"], r["s"] + 2
-        psql("alerts", POISON_SQL.format(robot=self.robot, seq=self.seq))
+        self.robot = r["robot_id"]
+        self.seq = int(psql("alerts", POISON_SQL.format(robot=self.robot)))
         self.garbage()
 
     def garbage(self):
@@ -331,8 +339,8 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
     )  # fmt: skip
     try:
         time.sleep(4.0)
-        steady = [s.lag(r) for _, r in s.rows]
-        base = max(steady[len(steady) // 2 :] + [5])
+        steady = [r for _, r in s.rows[len(s.rows) // 2 :]]
+        base = {c: max([r[c]["lag"] for r in steady if c in r] + [5]) for c in CONSUMERS}
         t_fault = time.time()
         trial.inject()
         if getattr(trial, "after_load", False):
@@ -359,6 +367,11 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
         time.sleep(1.5)  # the console polls the streams
     finally:
         s.stop = True
+        if name in ("poison_event", "slow_consumer"):  # also when the trial broke off half-way
+            psql(
+                "alerts",
+                "DROP TRIGGER IF EXISTS injected_poison ON robot_timeline; DROP TRIGGER IF EXISTS injected_delay ON robot_state",
+            )
         if load.poll() is None:
             load.kill()
     chk = subprocess.run(
@@ -378,8 +391,10 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
         )
     drain = None
     for i, (t, _) in enumerate(after):
+        if recovery is None or t < t_heal + recovery:
+            continue  # nothing queues behind a service that is still down
         window = [r for t2, r in after[i:] if t2 <= t + 1.0]
-        if len(window) >= 5 and all(s.lag(r) <= base and len([c for c in CONSUMERS if c in r]) == 4 for r in window):
+        if len(window) >= 5 and all(c in r and r[c]["lag"] <= base[c] for r in window for c in CONSUMERS):
             drain = t - t_heal
             break
     faulted = [s.lag(r) for t, r in s.rows if t >= t_fault]

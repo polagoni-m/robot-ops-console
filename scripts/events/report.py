@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Write every measured number in the documentation from results/events/*.json.
+
+  scripts/events/report.py            update README.md and docs/EVENT_SERVICES.md
+  scripts/events/report.py --check    exit 1 if a document differs from the result files (runs in the tests)
+
+A document marks where a value goes: <!--v:NAME-->...<!--/v--> . NAME is a key of values() below.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RES = ROOT / "results/events"
+DOCS = (ROOT / "README.md", ROOT / "docs/EVENT_SERVICES.md")
+MARK = re.compile(r"(<!--v:([a-z0-9_.]+)-->)(.*?)(<!--/v-->)", re.S)
+
+
+def load(name: str) -> dict:
+    return json.loads((RES / name).read_text())
+
+
+def table(head: list[str], rows: list[list]) -> str:
+    lines = [
+        "| " + " | ".join(head) + " |",
+        "|" + "|".join("---" if i == 0 else "---:" for i in range(len(head))) + "|",
+    ]
+    return "\n" + "\n".join(lines + ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]) + "\n"
+
+
+def num(x: float) -> str:
+    return (
+        f"{x:,.0f}"
+        if x >= 100
+        else f"{x:.1f}".rstrip("0").rstrip(".")
+        if x >= 10
+        else f"{x:.2f}".rstrip("0").rstrip(".")
+    )
+
+
+def sp(s: dict | None, f=num) -> str:
+    """median (min to max)"""
+    return "-" if not s else f"{f(s['median'])} ({f(s['min'])} to {f(s['max'])})"
+
+
+def ms(s: dict) -> str:
+    return sp(s, lambda v: f"{v / 1000:.1f} s" if v >= 10_000 else f"{v:.0f} ms" if v >= 10 else f"{v:.1f} ms")
+
+
+FAULT_NAMES = {
+    "kill_ingest": "SIGKILL ingest",
+    "kill_dispatch": "SIGKILL dispatch",
+    "kill_alerts": "SIGKILL alerts",
+    "kill_console": "SIGKILL console",
+    "kill_core_broker": "SIGKILL core broker",
+    "kill_telemetry_broker": "SIGKILL telemetry broker",
+    "kill_dispatch_db": "SIGKILL dispatch database",
+    "kill_alerts_db": "SIGKILL alerts database",
+    "delay_loss_dispatch": "100 ms ±20 ms and 5% loss, dispatch to core broker",
+    "delay_loss_alerts": "100 ms ±20 ms and 5% loss, alerts to telemetry broker",
+    "partition_ingest": "partition, ingest from telemetry broker",
+    "partition_dispatch": "partition, dispatch from core broker",
+    "partition_alerts": "partition, alerts from core broker",
+    "duplicated_and_reordered": "backlog shuffled, 50% duplicated",
+    "poison_event": "poison event, dead-lettered and replayed",
+    "slow_consumer": "slow consumer (+20 ms per robot-state write)",
+}
+
+
+def last_sustained(steps: list[dict]) -> dict:
+    """The highest rate before the first one that was not sustained in every repeat."""
+    best = steps[0]
+    for s in steps:
+        if s["sustained_runs"] < s["runs"]:
+            break
+        best = s
+    return best
+
+
+def busiest(step: dict, k: int = 3) -> str:
+    c = sorted(step["containers"].items(), key=lambda x: -x[1]["cpu_pct"]["median"])[:k]
+    return ", ".join(f"{n} {v['cpu_pct']['median']:.0f}%" for n, v in c)
+
+
+def load_table(steps: list[dict], cols: list[tuple[str, str, str]]) -> str:
+    return table(
+        ["offered/s", "committed/s", *(c[0] for c in cols), "runs sustained", "CPU (100% = the container's limit)"],
+        [
+            [
+                num(s["offered_per_s"]),
+                sp(s["committed_per_s"]),
+                *(ms(s[a][b]) for _, a, b in cols),
+                f"{s['sustained_runs']}/{s['runs']}",
+                busiest(s),
+            ]
+            for s in steps
+        ],
+    )
+
+
+def values() -> dict[str, str]:
+    v: dict[str, str] = {}
+    chaos = load("chaos.json")
+    sc = chaos["scenarios"]
+    assert set(sc) == set(FAULT_NAMES), "chaos.json does not cover every scenario"
+    trials = [t for s in sc.values() for t in s["trials"]]
+    v["chaos.table"] = table(
+        [
+            "fault",
+            "trials passed",
+            "events sent",
+            "lost",
+            "duplicate effects",
+            "out of order",
+            "peak backlog",
+            "recovery (s)",
+            "backlog drained (s)",
+        ],
+        [
+            [
+                FAULT_NAMES[k],
+                f"{s['passed']}/{len(s['trials'])}",
+                num(s["events_sent"]),
+                s["lost"],
+                s["duplicate_effects"],
+                s["order_errors"],
+                sp(s["peak_backlog"]),
+                sp(s["recovery_s"]),
+                sp(s["drain_s"]),
+            ]
+            for k, s in sc.items()
+        ],
+    )
+    v["chaos.trials"] = str(len(trials))
+    v["chaos.passed"] = str(sum(t["ok"] for t in trials))
+    v["chaos.scenarios"] = str(len(sc))
+    v["chaos.per_scenario"] = str(min(len(s["trials"]) for s in sc.values()))
+    v["chaos.events"] = num(sum(t["events_sent"] for t in trials))
+    v["chaos.missions"] = num(sum(t["missions"] for t in trials))
+    v["chaos.unanswered"] = num(sum(t["unanswered_requests"] for t in trials))
+    v["chaos.lost"] = str(sum(s["lost"] for s in sc.values()))
+    v["chaos.duplicates"] = str(sum(s["duplicate_effects"] for s in sc.values()))
+    v["chaos.order"] = str(sum(s["order_errors"] for s in sc.values()))
+    v["chaos.vehicles"] = str(chaos["setup"]["vehicles"])
+    worst = max(sc.items(), key=lambda x: (x[1]["recovery_s"] or {"max": 0})["max"])
+    v["chaos.worst_recovery"] = f"{num(worst[1]['recovery_s']['max'])} s ({FAULT_NAMES[worst[0]]})"
+
+    ld = load("load.json")
+    su, te, mi = ld["setup"], ld["telemetry"]["steps"], ld["missions"]["steps"]
+    v["load.telemetry_table"] = load_table(
+        te,
+        [
+            ("end-to-end p50", "end_to_end", "p50_ms"),
+            ("end-to-end p99", "end_to_end", "p99_ms"),
+            ("HTTP p99", "http", "p99_ms"),
+        ],
+    )
+    v["load.missions_table"] = load_table(
+        mi,
+        [
+            ("command p50", "command", "p50_ms"),
+            ("command p99", "command", "p99_ms"),
+            ("full path p50", "full_path", "p50_ms"),
+            ("full path p99", "full_path", "p99_ms"),
+        ],
+    )
+    for name, steps, key in (("telemetry", te, "end_to_end"), ("missions", mi, "full_path")):
+        b = last_sustained(steps)
+        top = max(steps, key=lambda s: s["committed_per_s"]["median"])
+        v[f"load.{name}_rate"] = num(b["offered_per_s"])
+        v[f"load.{name}_p50"] = f"{b[key]['p50_ms']['median']:.0f} ms"
+        v[f"load.{name}_p99"] = f"{b[key]['p99_ms']['median']:.0f} ms"
+        v[f"load.{name}_peak"] = num(top["committed_per_s"]["median"])
+        over = next((s for s in steps if s["sustained_runs"] < s["runs"]), steps[-1])
+        v[f"load.{name}_busiest"] = busiest(over)
+        v[f"load.{name}_over"] = num(over["offered_per_s"])
+        v[f"load.{name}_core_writes"] = num(over["containers"]["nats-core"]["disk_writes_per_s"]["median"])
+    v["load.setup"] = (
+        f"{su['host_cpus']} hardware threads, kernel {su['kernel']}, one CPU per container, {su['seconds_per_step']:g} s per step, "
+        f"{te[0]['runs']} repeats, broker sync core={su['broker_sync']['core']} telemetry={su['broker_sync']['telemetry']}, "
+        f"load average before the run {su['load_avg_before']}"
+    )
+    fast = load("load_core_1s.json")
+    fm = fast["missions"]["steps"]
+    b = last_sustained(fm)
+    v["fast.rate"], v["fast.p50"], v["fast.p99"] = (
+        num(b["offered_per_s"]),
+        f"{b['full_path']['p50_ms']['median']:.0f} ms",
+        f"{b['full_path']['p99_ms']['median']:.0f} ms",
+    )
+    v["fast.missions_table"] = load_table(
+        fm,
+        [
+            ("command p50", "command", "p50_ms"),
+            ("command p99", "command", "p99_ms"),
+            ("full path p50", "full_path", "p50_ms"),
+            ("full path p99", "full_path", "p99_ms"),
+        ],
+    )
+
+    br = load("broker_sync.json")
+    v["broker.table"] = table(
+        ["sync_interval", "retention", "publish/s", "consume and ack/s"],
+        [
+            [f"`{c['sync_interval']}`", c["retention"], sp(c["publish_per_s"]), sp(c["consume_per_s"])]
+            for c in br["cases"]
+        ],
+    )
+    v["broker.fsync"] = f"p50 {br['fdatasync_4k']['p50_ms']} ms, p99 {br['fdatasync_4k']['p99_ms']} ms"
+    v["broker.repeats"] = str(br["repeats"])
+
+    mu = load("mutations.json")
+    v["mutations.table"] = table(
+        ["mutation", "caught by"],
+        [[f"{r['breaks']} (`{r['mutation']}`)", f"`{r['test'].split('::')[-1]}`"] for r in mu["rows"]],
+    )
+    v["mutations.caught"], v["mutations.total"] = str(mu["caught"]), str(mu["mutations"])
+
+    st = load("checker_selftest.json")
+    v["selftest.table"] = table(
+        ["seeded fault", "reported as"],
+        [[c["seeded"], ", ".join(f"`{k}`" for k in c["reported"])] for c in st["cases"]],
+    )
+    v["selftest.caught"] = f"{sum(c['caught'] for c in st['cases'])} of {len(st['cases'])}"
+
+    sk = load("stack.json")
+    v["stack.checks"] = f"{sk['checks'] - sk['failed']} of {sk['checks']}"
+
+    tr = load("trace_example.json")
+    v["trace.tree"] = "\n```\noffset_ms   dur_ms  span\n" + "\n".join(
+        f"{s['offset_ms']:9.2f} {s['duration_ms']:8.2f}  {'  ' * s['depth']}{s['service']}: {s['span']}" for s in tr["spans"]
+    ) + "\n```\n"  # fmt: skip
+    v["trace.services"] = str(len({s["service"] for s in tr["spans"]}))
+
+    te = load("tests.json")
+    for k, n in te.items():
+        v[f"tests.{k}"] = str(n)
+    return v
+
+
+def main() -> int:
+    v, stale, used = values(), [], set()
+    for d in DOCS:
+        old = d.read_text()
+
+        def put(m: re.Match) -> str:
+            used.add(m[2])
+            return m[1] + v[m[2]] + m[4]
+
+        new = MARK.sub(put, old)
+        if new != old:
+            stale.append(d.name)
+            if "--check" not in sys.argv:
+                d.write_text(new)
+    if "--check" in sys.argv:
+        print(f"differs from the result files: {', '.join(stale)}" if stale else "documents match the result files")
+        return 1 if stale else 0
+    print("updated:", ", ".join(stale) or "nothing", " unused values:", ", ".join(sorted(set(v) - used)) or "none")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
