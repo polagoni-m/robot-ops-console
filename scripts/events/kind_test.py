@@ -67,6 +67,11 @@ def drained() -> bool:
         return False
 
 
+def reachable(app: str, db: str) -> bool:
+    code = f"import socket\ntry:\n socket.create_connection(('{db}', 5432), 2); print('open')\nexcept OSError: print('closed')"
+    return sh(*KUBECTL, "exec", f"deploy/{app}", "--", "python", "-c", code) == "open"
+
+
 def trial(name: str, disturb, seconds: float) -> dict:
     run = f"k{uuid.uuid4().hex[:7]}"
     ledger = HERE.parents[1] / f".run/kind/{run}.jsonl"
@@ -105,13 +110,16 @@ def main() -> int:
     p.add_argument("--trials", type=int, default=3)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
+    network = {f"{x} -> {db}": reachable(x, db) for x in (*APPS, "console") for db in ("dispatch-db", "alerts-db")}
+    isolated = network == {k: k in ("dispatch -> dispatch-db", "alerts -> alerts-db") for k in network}
+    print(f"{'ok  ' if isolated else 'FAIL'} each database is reachable from its own service alone")
     out = {"kubernetes": json.loads(sh(*KUBECTL, "version", "-o", "json"))["serverVersion"]["gitVersion"],
-           "replicas": {x: len(pods(x)) for x in APPS}, "scenarios": {}}  # fmt: skip
+           "replicas": {x: len(pods(x)) for x in APPS}, "database_reachable_from": network, "scenarios": {}}  # fmt: skip
     for f, seconds in ((rolling_restart, 75), (kill_pods, 25), (kill_broker, 25)):
         out["scenarios"][f.__name__] = [trial(f.__name__, f, seconds) for _ in range(a.trials)]
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, indent=1) + "\n")
-    return 0 if all(t["ok"] for ts in out["scenarios"].values() for t in ts) else 1
+    return 0 if isolated and all(t["ok"] for ts in out["scenarios"].values() for t in ts) else 1
 
 
 if __name__ == "__main__":

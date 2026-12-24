@@ -236,9 +236,38 @@ def values() -> dict[str, str]:
     ) + "\n```\n"  # fmt: skip
     v["trace.services"] = str(len({s["service"] for s in tr["spans"]}))
 
-    te = load("tests.json")
-    for k, n in te.items():
-        v[f"tests.{k}"] = str(n)
+    log = (RES / "ci_local.log").read_text()
+    assert "ci_local result: PASS" in log
+    for step, key in (
+        ("pytest", "backend"),
+        ("vitest", "vitest"),
+        ("e2e", "e2e"),
+        ("events-integration", "integration"),
+        ("events-e2e", "events_e2e"),
+    ):
+        part = log.split(f"=== {step}: ")[1].split("--- PASS")[0]
+        v[f"tests.{key}"] = re.findall(r"(?:Tests\s+)?(\d+) passed", part)[-1]
+
+    kd = load("kind.json")
+    names = {
+        "rolling_restart": "rolling restart of ingest, dispatch and alerts",
+        "kill_pods": "one pod of each force-deleted",
+        "kill_broker": "both broker pods force-deleted",
+    }
+    v["kind.table"] = table(
+        ["disturbance", "trials passed", "events sent", "missions", "lost", "duplicate effects", "out of order"],
+        [
+            [
+                names[k],
+                f"{sum(t['ok'] for t in ts)}/{len(ts)}",
+                num(sum(t["events_sent"] for t in ts)),
+                num(sum(t["missions"] for t in ts)),
+                *(sum(t["violations"][c] for t in ts) for c in ("lost_events", "duplicate_effects", "order_errors")),
+            ]
+            for k, ts in kd["scenarios"].items()
+        ],
+    )
+    v["kind.version"] = kd["kubernetes"]
     return v
 
 
