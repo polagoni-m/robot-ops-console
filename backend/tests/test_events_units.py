@@ -87,7 +87,7 @@ def test_stamp_window(ing, ev_settings, age, code):
 
 
 def test_broker_down_is_503_and_asks_for_the_same_request_again(ing, ev_settings):
-    ing.app.state.broker.down = True
+    ing.app.state.brokers.telemetry.down = True
     r = ing.post("/v1/telemetry", json={"readings": [reading()]}, headers=token(ev_settings))
     assert r.status_code == 503 and "resend" in r.json()["detail"] and ing.app.state.inflight == 0
 

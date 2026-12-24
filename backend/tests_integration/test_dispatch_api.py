@@ -151,9 +151,13 @@ async def test_broker_permissions_keep_each_service_to_its_own_subjects(world):
 async def test_ready_and_live(world):
     async with world.service("dispatch") as d:
         await until(lambda: _status(d, "/readyz"), lambda s: s == 200)
-        await d.rt.broker.nc.close()
+        await d.rt.brokers.core.nc.close()
         r = await d.http.get("/readyz")
-        assert r.status_code == 503 and r.json()["checks"]["broker"] is False and r.json()["checks"]["database"] is True
+        assert (
+            r.status_code == 503
+            and r.json()["checks"]["broker_core"] is False
+            and r.json()["checks"]["database"] is True
+        )
         assert (await d.http.get("/healthz")).status_code == 200, "a broker outage must not restart the service"
 
 

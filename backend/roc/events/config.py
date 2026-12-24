@@ -34,6 +34,8 @@ class EventSettings:
     jwt_secret: str = _env("ROC_JWT_SECRET")
     jwt_ttl_s: int = _env("ROC_JWT_TTL_S", "3600")
     nats_url: str = _env("ROC_NATS_URL", "nats://127.0.0.1:14222")
+    # readings go through their own server, see topology.py; empty means the same one
+    nats_telemetry_url: str = _env("ROC_NATS_TELEMETRY_URL")
     nats_user: str = _env("ROC_NATS_USER")
     nats_password: str = _env("ROC_NATS_PASSWORD")
     pg_dsn: str = _env("ROC_PG_DSN")

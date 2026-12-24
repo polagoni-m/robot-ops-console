@@ -1,7 +1,15 @@
 """Streams, durable consumers and the job that creates them (`python -m roc.events.topology`).
 
 Services bind to consumers that already exist and have no permission to create them. That matters for the
-two interest-retention streams: a message published while no consumer exists would be discarded.
+telemetry stream, which uses interest retention: a message published while no consumer exists would be discarded.
+
+There are two servers because durability costs one fsync per message (NATS has no group commit, atomic
+batches included), and with interest retention every acknowledgement deletes a message, which is another
+write. docs/EVENT_SERVICES.md has the measurements.
+  core       sync_interval "always": acknowledged means flushed to disk. Missions, alerts, progress. Limits
+             retention, so consuming costs no flush.
+  telemetry  sync_interval "1s": acknowledged means written to the kernel. A killed process loses nothing, a
+             power cut can lose about the last second of readings, which newer readings replace.
 """
 
 from __future__ import annotations
@@ -30,6 +38,7 @@ class Stream:
     max_bytes: int
     inbox_s: float  # how long consumers of this stream remember event ids
     dlq: str = ""
+    tier: str = "core"
     duplicate_window_s: float = 120.0
 
 
@@ -40,13 +49,22 @@ STREAMS = {
     for s in (
         # Consumed once by one service, so messages go away when acknowledged. discard=new: a full stream
         # refuses the publisher (back-pressure) and never drops an unread event.
-        Stream("TELEMETRY", ("fleet.telemetry.v1.*",), INTEREST, DAY_S, 256 * MB, TELEMETRY_INBOX_S, "DLQ_TELEMETRY"),
-        Stream("PROGRESS", ("fleet.progress.v1.*",), INTEREST, 7 * DAY_S, 64 * MB, DEFAULT_INBOX_S, "DLQ"),
-        # Kept for replay: the console rebuilds its view from these.
+        Stream(
+            "TELEMETRY",
+            ("fleet.telemetry.v1.*",),
+            INTEREST,
+            DAY_S,
+            256 * MB,
+            TELEMETRY_INBOX_S,
+            "DLQ_TELEMETRY",
+            tier="telemetry",
+        ),
+        Stream("DLQ_TELEMETRY", ("dlq.TELEMETRY.>",), LIMITS, DAY_S, 64 * MB, 0, tier="telemetry"),
+        # Kept until max_age. The console rebuilds its view from missions and alerts.
+        Stream("PROGRESS", ("fleet.progress.v1.*",), LIMITS, DAY_S, 256 * MB, DEFAULT_INBOX_S, "DLQ"),
         Stream("MISSIONS", ("fleet.mission.v1.>",), LIMITS, 7 * DAY_S, 512 * MB, DEFAULT_INBOX_S, "DLQ"),
         Stream("ALERTS", ("fleet.alert.v1.*",), LIMITS, 7 * DAY_S, 128 * MB, DEFAULT_INBOX_S, "DLQ"),
         Stream("DLQ", ("dlq.PROGRESS.>", "dlq.MISSIONS.>", "dlq.ALERTS.>"), LIMITS, 30 * DAY_S, 64 * MB, 0),
-        Stream("DLQ_TELEMETRY", ("dlq.TELEMETRY.>",), LIMITS, DAY_S, 64 * MB, 0),
     )
 }
 
@@ -98,9 +116,12 @@ def alert_subject(robot_id: str) -> str:
     return f"fleet.alert.v1.{robot_id}"
 
 
-async def ensure_topology(js, telemetry_max_bytes: int | None = None) -> None:
+async def ensure_topology(js, tiers: tuple[str, ...] = ("core", "telemetry"), telemetry_max_bytes: int = 0) -> None:
+    """Create or update the streams of the given tiers on one server."""
     check_dedupe_windows()
     for s in STREAMS.values():
+        if s.tier not in tiers:
+            continue
         cfg = api.StreamConfig(
             name=s.name,
             subjects=list(s.subjects),
@@ -119,6 +140,8 @@ async def ensure_topology(js, telemetry_max_bytes: int | None = None) -> None:
         except NotFoundError:
             await js.add_stream(cfg)
     for c in CONSUMERS.values():
+        if STREAMS[c.stream].tier not in tiers:
+            continue
         await js.add_consumer(
             c.stream,
             api.ConsumerConfig(
@@ -132,19 +155,23 @@ async def ensure_topology(js, telemetry_max_bytes: int | None = None) -> None:
                 max_ack_pending=c.max_ack_pending,
             ),
         )
-    log.info("topology ready: %d streams, %d consumers", len(STREAMS), len(CONSUMERS))
+    log.info("topology ready: %s", ", ".join(tiers))
 
 
 async def _main() -> None:
-    from .broker import Broker
+    from .broker import Brokers
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    broker = Broker(EventSettings(), "topology")
-    await broker.connect()
+    brokers = Brokers(EventSettings(), "topology")
+    await brokers.connect()
     try:
-        await ensure_topology(broker.js)
+        if len(brokers.all) == 1:
+            await ensure_topology(brokers.core.js)
+        else:
+            await ensure_topology(brokers.core.js, ("core",))
+            await ensure_topology(brokers.telemetry.js, ("telemetry",))
     finally:
-        await broker.close()
+        await brokers.close()
 
 
 if __name__ == "__main__":

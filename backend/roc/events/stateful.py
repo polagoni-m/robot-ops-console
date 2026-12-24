@@ -10,12 +10,12 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from ..auth import User, require_operator
 from . import outbox, telemetry
-from .broker import Broker, cancel_all
+from .broker import Brokers, cancel_all
 from .config import EventSettings
 from .consumer import Consumer, prune_inbox
 from .db import UNAVAILABLE, open_pool, ping
 from .sequencing import Sequencer
-from .topology import CONSUMERS
+from .topology import CONSUMERS, STREAMS
 
 log = logging.getLogger("roc.events.service")
 
@@ -27,22 +27,27 @@ class Runtime:
 
     def __init__(self, name: str, settings: EventSettings, metrics: telemetry.ServiceMetrics, schema_sql: str):
         self.name, self.settings, self.metrics, self.schema_sql = name, settings, metrics, schema_sql
-        self.broker = Broker(settings, name)
+        self.brokers = Brokers(settings, name)
         self.pool: asyncpg.Pool | None = None
         self.relay: outbox.Relay | None = None
         self.consumers: list[Consumer] = []
+        self.tiers: tuple[str, ...] = ("core",)
         self.sequencers: list[Sequencer] = []
         self._tasks: list[asyncio.Task] = []
 
     async def start(self, handlers: dict[str, object], sequencers: list[Sequencer]) -> None:
         s = self.settings
+        self.tiers = tuple(sorted({"core", *(STREAMS[CONSUMERS[d].stream].tier for d in handlers)}))
         self.pool = await open_pool(s.pg_dsn, self.schema_sql)
-        await self.broker.connect()
-        self.relay = outbox.Relay(self.pool, self.broker, self.metrics, s.outbox_batch, s.outbox_poll_s)
+        for b in {id(b): b for b in (self.brokers[t] for t in self.tiers)}.values():
+            await b.connect()
+        self.relay = outbox.Relay(self.pool, self.brokers.core, self.metrics, s.outbox_batch, s.outbox_poll_s)
         self.relay.start()
         self.sequencers = sequencers
         for durable, handler in handlers.items():
-            c = Consumer(CONSUMERS[durable], self.broker, self.pool, handler, self.metrics, s, self.relay.wake)
+            spec = CONSUMERS[durable]
+            broker = self.brokers[STREAMS[spec.stream].tier]
+            c = Consumer(spec, broker, self.pool, handler, self.metrics, s, self.relay.wake)
             c.start()
             self.consumers.append(c)
         self._tasks = [asyncio.create_task(q.run_sweeper(self.pool)) for q in sequencers]
@@ -54,7 +59,7 @@ class Runtime:
         await cancel_all(self._tasks)
         if self.relay:
             await self.relay.stop()
-        await self.broker.close()
+        await self.brokers.close()
         if self.pool:
             try:
                 await asyncio.wait_for(self.pool.close(), 3)
@@ -64,7 +69,7 @@ class Runtime:
     async def checks(self, _app=None) -> dict[str, bool]:
         return {
             "database": self.pool is not None and await ping(self.pool),
-            "broker": self.broker.connected,
+            **{f"broker_{t}": self.brokers[t].connected for t in self.tiers},
             "consumers": bool(self.consumers) and all(c.healthy for c in self.consumers),
             "relay": self.relay is not None and self.relay.healthy,
         }

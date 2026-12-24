@@ -74,7 +74,7 @@ async def _main() -> None:
     p.add_argument("--stream", choices=DLQ_STREAMS, default="DLQ")
     p.add_argument("--seq", type=int)
     a = p.parse_args()
-    broker = Broker(EventSettings(), "dlq-tool")
+    broker = Broker(EventSettings(), "dlq-tool", STREAMS[a.stream].tier)
     await broker.connect(attempts=5)
     try:
         if a.action == "list":

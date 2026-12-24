@@ -1,8 +1,9 @@
 """Telemetry ingest service: authenticated HTTP in, broker out.
 
-202 means the broker has stored every event in the request. The service keeps no state, so there is no
-database and nothing that could disagree with the stream. A client that gets anything else, or no answer,
-sends the same request again; the client chose the event ids, so a copy is recognised downstream.
+202 means the broker has acknowledged every event in the request (see topology.py for what that is worth).
+The service keeps no state, so there is no database and nothing that could disagree with the stream. A
+client that gets anything else, or no answer, sends the same request again; the client chose the event ids,
+so a copy is recognised downstream.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from pydantic import Field, StringConstraints
 
 from ..auth import User, require_role
 from . import telemetry, topology
-from .broker import Broker, BrokerUnavailableError
+from .broker import Broker, Brokers, BrokerUnavailableError
 from .config import MAX_CLOCK_SKEW_S, MAX_READING_AGE_S, EventSettings
 from .envelope import Event, MissionProgressReported, TelemetryReported, _Payload
 from .web import create_service, serve
@@ -58,22 +59,22 @@ def event_id(robot_id: str, client_id: str) -> str:
 def create_app(settings: EventSettings | None = None) -> FastAPI:
     settings = settings or EventSettings()
     metrics = telemetry.ServiceMetrics("ingest")
-    broker = Broker(settings, "ingest")
+    brokers = Brokers(settings, "ingest")
 
     async def startup(_app):
-        await broker.connect()
+        await brokers.connect()
 
     async def shutdown(_app):
-        await broker.close()
+        await brokers.close()
 
     async def checks(_app):
-        return {"broker": broker.connected}
+        return brokers.checks()
 
     app = create_service("ingest", settings, metrics, startup, shutdown, checks)
-    app.state.broker = broker
+    app.state.brokers = brokers
     app.state.inflight = 0
 
-    async def publish_all(events: list[tuple[str, Event]]) -> dict:
+    async def publish_all(broker: Broker, events: list[tuple[str, Event]]) -> dict:
         n = len(events)
         if app.state.inflight + n > settings.max_inflight:
             metrics.rejected.labels("inflight_limit").inc()
@@ -106,7 +107,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
             data = TelemetryReported.model_construct(**r.model_dump(exclude={"event_id"}))
             ev = Event(event_id(r.robot_id, r.event_id), "telemetry.reported", "ingest", data)
             events.append((topology.telemetry_subject(r.robot_id), ev))
-        return await publish_all(events)
+        return await publish_all(brokers.telemetry, events)
 
     @app.post("/v1/progress", status_code=202)
     async def progress_in(p: ProgressIn, user: User = Depends(reporter)):
@@ -114,7 +115,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
         check_stamp(p.stamp, time.time())
         data = MissionProgressReported.model_construct(**p.model_dump(exclude={"event_id"}))
         ev = Event(event_id(p.robot_id, p.event_id), "mission.progress_reported", "ingest", data)
-        return await publish_all([(topology.progress_subject(p.robot_id), ev)])
+        return await publish_all(brokers.core, [(topology.progress_subject(p.robot_id), ev)])
 
     return app
 

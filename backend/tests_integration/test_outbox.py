@@ -41,7 +41,7 @@ async def test_rolled_back_change_publishes_nothing(world):
 
 async def test_events_committed_while_the_broker_is_away_are_published_later(world):
     async with world.service("dispatch", outbox_poll_s=0.05) as d:
-        await d.rt.broker.nc.close()
+        await d.rt.brokers.core.nc.close()
         m = await new_mission(d, "r1")
         await asyncio.sleep(0.3)
         assert await stream_events(world) == []
@@ -63,13 +63,13 @@ async def test_relay_killed_between_publish_and_mark(world):
         for _ in range(3):
             await new_mission(d, f"r-{uuid.uuid4().hex[:6]}")
         metrics = telemetry.ServiceMetrics("t")
-        relay = DiesBeforeMarking(d.pool, d.rt.broker, metrics, 100, 0.05)
+        relay = DiesBeforeMarking(d.pool, d.rt.brokers.core, metrics, 100, 0.05)
         async with d.pool.acquire() as conn:
             with pytest.raises(asyncio.CancelledError):
                 await relay.publish_batch(conn)
             assert await conn.fetchval("SELECT count(*) FROM outbox WHERE published_at IS NULL") == 6
             assert len(await stream_events(world)) == 6
-            assert await Relay(d.pool, d.rt.broker, metrics, 100, 0.05).publish_batch(conn) == 6
+            assert await Relay(d.pool, d.rt.brokers.core, metrics, 100, 0.05).publish_batch(conn) == 6
             assert await conn.fetchval("SELECT count(*) FROM outbox WHERE published_at IS NULL") == 0
         assert len(await stream_events(world)) == 6, "the broker dropped the second copies"
 
@@ -85,7 +85,7 @@ async def test_overlapping_relays_past_the_broker_window_keep_effects_and_order(
                 h = {**OP, "If-Match": str(m["version"])}
                 res = await d.http.post(f"/v1/missions/{m['mission_id']}/cancel", json={}, headers=h)
                 assert res.status_code == 200
-        broker = d.rt.broker
+        broker = d.rt.brokers.core
         real = broker.publish
 
         async def forgetful(subject, payload, msg_id, **kw):

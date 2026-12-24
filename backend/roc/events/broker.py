@@ -19,8 +19,9 @@ class BrokerUnavailableError(Exception):
 
 
 class Broker:
-    def __init__(self, settings: EventSettings, name: str):
+    def __init__(self, settings: EventSettings, name: str, tier: str = "core"):
         self.settings = settings
+        self.url = (settings.nats_telemetry_url if tier == "telemetry" else "") or settings.nats_url
         self.name = name
         self.nc: nats.NATS | None = None
         self.js = None
@@ -43,7 +44,7 @@ class Broker:
         for i in range(attempts):
             try:
                 self.nc = await nats.connect(
-                    s.nats_url,
+                    self.url,
                     name=self.name,
                     user=s.nats_user or None,
                     password=s.nats_password or None,
@@ -85,6 +86,33 @@ class Broker:
                 await asyncio.wait_for(self.nc.close(), 3)
             except (asyncio.TimeoutError, nats.errors.Error):
                 pass
+
+
+class Brokers:
+    """The core and the telemetry server. One connection when both are the same."""
+
+    def __init__(self, settings: EventSettings, name: str):
+        self.core = Broker(settings, name)
+        tele = Broker(settings, name, "telemetry")
+        self.telemetry = tele if tele.url != self.core.url else self.core
+
+    def __getitem__(self, tier: str) -> Broker:
+        return self.telemetry if tier == "telemetry" else self.core
+
+    @property
+    def all(self) -> list[Broker]:
+        return list({id(b): b for b in (self.core, self.telemetry)}.values())
+
+    async def connect(self, **kw) -> None:
+        for b in self.all:
+            await b.connect(**kw)
+
+    async def close(self) -> None:
+        for b in self.all:
+            await b.close()
+
+    def checks(self) -> dict[str, bool]:
+        return {"broker_core": self.core.connected, "broker_telemetry": self.telemetry.connected}
 
 
 async def cancel_all(tasks: list[asyncio.Task]) -> None:
