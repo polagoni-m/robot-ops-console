@@ -16,6 +16,8 @@ script read the same kernel clock.
 
 A step is sustained when at least 97% of the events due in it were committed by the end of the step. For each
 step the CPU time and CPU-quota throttling of every container are recorded; that is what names the bottleneck.
+A separate thread flushes 4 KB to the same disk ten times a second and records how long it takes, so a latency tail
+caused by the disk can be told from one caused by the services.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ import os
 import platform
 import statistics
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -75,6 +78,27 @@ class CpuMeter:
             for s in b
             if s in a
         }
+
+
+class DiskProbe(threading.Thread):
+    def __init__(self, path: Path):
+        super().__init__(daemon=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.f = path.open("wb", buffering=0)
+        self.rows: list[tuple[float, float]] = []
+
+    def run(self) -> None:
+        while True:
+            t = time.time()
+            self.f.seek(0)
+            self.f.write(b"x" * 4096)
+            os.fdatasync(self.f.fileno())
+            self.rows.append((t, time.time() - t))
+            time.sleep(0.1)
+
+    def since(self, t0: float) -> dict:
+        d = [x for t, x in self.rows if t >= t0]
+        return {**pct(d), "over_100ms": sum(x > 0.1 for x in d)}
 
 
 def pct(xs: list[float]) -> dict:
@@ -275,15 +299,18 @@ def spread(xs: list[float]) -> dict:
 async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[str, ...]) -> dict:
     """Raise the rate until a step is not sustained in any repeat, then do one more to see the plateau."""
     out, over = [], 0
+    disk = DiskProbe(Path(".run/flush_probe"))
+    disk.start()
     for rate in rates:
         runs, aside = [], []
         for _ in range(repeats):
             for attempt in range(MAX_REPEATS + 1):
                 check_disk()
                 await asyncio.sleep(2)
-                other = OtherLoad()
+                other, t0 = OtherLoad(), time.time()
                 r = await step(rate)
                 r["other_load"] = other.result()
+                r["disk_flush"] = disk.since(t0)
                 if not r["other_load"]["disturbed"] or attempt == MAX_REPEATS:
                     break
                 aside.append(r)
@@ -293,6 +320,7 @@ async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[st
                 f"{name} {rate:>6g}/s -> {r['committed_per_s']:>7g}/s "
                 + " ".join(f"{k} p50 {r[k]['p50_ms']} p99 {r[k]['p99_ms']}" for k in keys)
                 + f" ms, late {r['send_lateness_p99_ms']} ms "
+                + f"disk max {r['disk_flush']['max_ms']} ms "
                 + " ".join(f"{s}={u['cpu_pct']:.0f}%" for s, u in r["containers"].items() if u["cpu_pct"] > 25),
                 flush=True,
             )
@@ -302,6 +330,7 @@ async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[st
             "runs": repeats,
             "committed_per_s": spread([r["committed_per_s"] for r in runs]),
             **{k: {q: spread([r[k][q] for r in runs]) for q in ("p50_ms", "p99_ms")} for k in keys},
+            "disk_flush_max_ms": spread([r["disk_flush"]["max_ms"] for r in runs]),
             "containers": {
                 c: {m: spread([r["containers"][c][m] for r in runs]) for m in runs[0]["containers"][c]}
                 for c in runs[0]["containers"]

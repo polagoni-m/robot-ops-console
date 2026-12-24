@@ -88,13 +88,21 @@ def busiest(step: dict, k: int = 3) -> str:
 
 def load_table(steps: list[dict], cols: list[tuple[str, str, str]]) -> str:
     return table(
-        ["offered/s", "committed/s", *(c[0] for c in cols), "runs sustained", "CPU (100% = the container's limit)"],
+        [
+            "offered/s",
+            "committed/s",
+            *(c[0] for c in cols),
+            "runs sustained",
+            "slowest disk flush",
+            "CPU (100% = the container's limit)",
+        ],
         [
             [
                 num(s["offered_per_s"]),
                 sp(s["committed_per_s"]),
                 *(ms(s[a][b]) for _, a, b in cols),
                 f"{s['sustained_runs']}/{s['runs']}",
+                ms(s["disk_flush_max_ms"]),
                 busiest(s),
             ]
             for s in steps
@@ -179,6 +187,9 @@ def values() -> dict[str, str]:
         v[f"load.{name}_busiest"] = busiest(over)
         v[f"load.{name}_over"] = num(over["offered_per_s"])
         v[f"load.{name}_core_writes"] = num(over["containers"]["nats-core"]["disk_writes_per_s"]["median"])
+    v["load.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in te + mi))
+    v["chaos.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in sc.values()))
+    v["load.commit"] = su["commit"]
     v["load.setup"] = (
         f"{su['host_cpus']} hardware threads, kernel {su['kernel']}, one CPU per container, {su['seconds_per_step']:g} s per step, "
         f"{te[0]['runs']} repeats, broker sync core={su['broker_sync']['core']} telemetry={su['broker_sync']['telemetry']}, "
