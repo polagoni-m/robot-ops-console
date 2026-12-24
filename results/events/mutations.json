@@ -1,0 +1,222 @@
+{
+ "mutations": 27,
+ "caught": 27,
+ "rows": [
+  {
+   "mutation": "no_dedupe",
+   "breaks": "the inbox lookup is ignored: every delivery is applied",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_duplicate_events_have_one_effect",
+   "failure": "backend/tests_integration/test_delivery.py::test_duplicate_events_have_one_effect"
+  },
+  {
+   "mutation": "dedupe_outside_transaction",
+   "breaks": "the inbox row is committed on its own, before the effect",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_crash_before_commit_redelivers_and_crash_after_commit_does_not_repeat",
+   "failure": "backend/tests_integration/test_delivery.py::test_crash_before_commit_redelivers_and_crash_after_commit_does_not_repeat"
+  },
+  {
+   "mutation": "ack_before_commit",
+   "breaks": "messages are acknowledged before they are processed",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_crash_before_commit_redelivers_and_crash_after_commit_does_not_repeat",
+   "failure": "backend/tests_integration/test_delivery.py::test_crash_before_commit_redelivers_and_crash_after_commit_does_not_repeat"
+  },
+  {
+   "mutation": "publish_before_commit",
+   "breaks": "dispatch publishes directly inside the transaction and skips the outbox",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_outbox.py::test_rolled_back_change_publishes_nothing",
+   "failure": "backend/tests_integration/test_outbox.py::test_rolled_back_change_publishes_nothing"
+  },
+  {
+   "mutation": "mark_before_confirm",
+   "breaks": "outbox rows are marked published although the broker did not confirm",
+   "file": "backend/roc/events/outbox.py",
+   "caught": true,
+   "test": "test_outbox.py::test_events_committed_while_the_broker_is_away_are_published_later",
+   "failure": "backend/tests_integration/test_outbox.py::test_events_committed_while_the_broker_is_away_are_published_later"
+  },
+  {
+   "mutation": "no_version_check",
+   "breaks": "the UPDATE no longer compares the mission version",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_concurrent_changes_to_one_version_let_exactly_one_win",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_concurrent_changes_to_one_version_let_exactly_one_win"
+  },
+  {
+   "mutation": "no_if_match_check",
+   "breaks": "the version sent by the client is ignored",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_if_match_is_required_and_checked",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_if_match_is_required_and_checked"
+  },
+  {
+   "mutation": "schema_always_applied",
+   "breaks": "every starting replica runs the whole schema again",
+   "file": "backend/roc/events/db.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_a_starting_replica_does_not_wait_for_open_transactions",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_a_starting_replica_does_not_wait_for_open_transactions"
+  },
+  {
+   "mutation": "lost_race_is_an_error",
+   "breaks": "a request that loses a deadlock answers 500",
+   "file": "backend/roc/events/stateful.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_create_that_loses_a_deadlock_asks_for_a_retry",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_create_that_loses_a_deadlock_asks_for_a_retry"
+  },
+  {
+   "mutation": "no_holdback",
+   "breaks": "events are applied in arrival order",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_ordering.py::test_shuffled_and_duplicated_history_is_applied_in_order",
+   "failure": "backend/tests_integration/test_ordering.py::test_shuffled_and_duplicated_history_is_applied_in_order"
+  },
+  {
+   "mutation": "holdback_never_released",
+   "breaks": "held events stay held after the gap is filled",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_ordering.py::test_shuffled_and_duplicated_history_is_applied_in_order",
+   "failure": "backend/tests_integration/test_ordering.py::test_shuffled_and_duplicated_history_is_applied_in_order"
+  },
+  {
+   "mutation": "late_event_overwrites",
+   "breaks": "an event that arrives after its gap was skipped is applied as if it were new",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_ordering.py::test_operator_skip_is_recorded_and_a_later_replay_does_not_overwrite_newer_state",
+   "failure": "backend/tests_integration/test_ordering.py::test_operator_skip_is_recorded_and_a_later_replay_does_not_overwrite_newer_state"
+  },
+  {
+   "mutation": "silent_skip",
+   "breaks": "gaps are skipped without a record",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_ordering.py::test_gap_is_skipped_automatically_after_the_deadline_and_leaves_a_record",
+   "failure": "backend/tests_integration/test_ordering.py::test_gap_is_skipped_automatically_after_the_deadline_and_leaves_a_record"
+  },
+  {
+   "mutation": "old_reading_wins",
+   "breaks": "a late reading replaces newer robot state",
+   "file": "backend/roc/events/alerts.py",
+   "caught": true,
+   "test": "test_ordering.py::test_late_readings_are_counted_and_do_not_overwrite_newer_state",
+   "failure": "backend/tests_integration/test_ordering.py::test_late_readings_are_counted_and_do_not_overwrite_newer_state"
+  },
+  {
+   "mutation": "dead_letter_dropped",
+   "breaks": "a failing event is acknowledged without a copy in the dead-letter stream",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed",
+   "failure": "backend/tests_integration/test_delivery.py::test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed"
+  },
+  {
+   "mutation": "no_retry",
+   "breaks": "the first failure is final",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed",
+   "failure": "backend/tests_integration/test_delivery.py::test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed"
+  },
+  {
+   "mutation": "no_delivery_cap",
+   "breaks": "a message that kills the process is retried for ever",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_message_that_kills_the_process_hits_the_delivery_cap",
+   "failure": "backend/tests_integration/test_delivery.py::test_message_that_kills_the_process_hits_the_delivery_cap"
+  },
+  {
+   "mutation": "replay_with_old_id",
+   "breaks": "a replay reuses the broker message id and is dropped as a duplicate",
+   "file": "backend/roc/events/dlq.py",
+   "caught": true,
+   "test": "test_ordering.py::test_dead_lettered_event_blocks_one_robot_and_replay_restores_order",
+   "failure": "backend/tests_integration/test_ordering.py::test_dead_lettered_event_blocks_one_robot_and_replay_restores_order"
+  },
+  {
+   "mutation": "expired_ids_accepted",
+   "breaks": "events older than the dedupe window are processed",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_late_replay_is_ignored_until_the_window_ends_and_refused_after_it",
+   "failure": "backend/tests_integration/test_delivery.py::test_late_replay_is_ignored_until_the_window_ends_and_refused_after_it"
+  },
+  {
+   "mutation": "outage_spins",
+   "breaks": "consumption is not paused while the database is away",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_delivery.py::test_database_outage_does_not_fill_the_dead_letter_stream",
+   "failure": "backend/tests_integration/test_delivery.py::test_database_outage_does_not_fill_the_dead_letter_stream"
+  },
+  {
+   "mutation": "no_back_pressure",
+   "breaks": "ingest answers 202 although the broker refused the event",
+   "file": "backend/roc/events/ingest.py",
+   "caught": true,
+   "test": "test_delivery.py::test_back_pressure_full_stream_refuses_and_recovers",
+   "failure": "backend/tests_integration/test_delivery.py::test_back_pressure_full_stream_refuses_and_recovers"
+  },
+  {
+   "mutation": "trace_not_forwarded",
+   "breaks": "publishing drops the trace context",
+   "file": "backend/roc/events/broker.py",
+   "caught": true,
+   "test": "test_observability.py::test_one_trace_from_a_telemetry_request_to_the_console",
+   "failure": "backend/tests_integration/test_observability.py::test_one_trace_from_a_telemetry_request_to_the_console"
+  },
+  {
+   "mutation": "feed_dies_with_broker",
+   "breaks": "the console feed ends at the first error, without anyone noticing",
+   "file": "backend/roc/events/console_feed.py",
+   "caught": true,
+   "test": "test_observability.py::test_console_view_follows_again_after_the_broker_was_killed",
+   "failure": "backend/tests_integration/test_observability.py::test_console_view_follows_again_after_the_broker_was_killed"
+  },
+  {
+   "mutation": "role_check_removed",
+   "breaks": "any signed-in account may use any endpoint",
+   "file": "backend/roc/auth.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_roles",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_roles - assert 20..."
+  },
+  {
+   "mutation": "robot_impersonation",
+   "breaks": "a robot token may report for other robots",
+   "file": "backend/roc/events/ingest.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_roles",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_roles - assert 20..."
+  },
+  {
+   "mutation": "schema_drift",
+   "breaks": "a required event field becomes optional without a new version",
+   "file": "backend/roc/events/envelope.py",
+   "caught": true,
+   "test": "test_events_contract.py",
+   "failure": "backend/tests/test_events_contract.py::test_models_match_the_committed_schema[telemetry.reported.v1]"
+  },
+  {
+   "mutation": "server_side_event_id",
+   "breaks": "ingest makes up the event id, so a client resend is a new event",
+   "file": "backend/roc/events/ingest.py",
+   "caught": true,
+   "test": "test_delivery.py::test_client_resend_after_lost_response_is_recognised",
+   "failure": "backend/tests_integration/test_delivery.py::test_client_resend_after_lost_response_is_recognised"
+  }
+ ]
+}

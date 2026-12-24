@@ -1,19 +1,102 @@
 {
- "note": "One trial of each, run before the final version of the test script. The network policies were applied and not tested.",
+ "commit": "a1b3440",
+ "uncommitted_changes": false,
+ "containers_run_this_code": null,
  "kubernetes": "v1.37.0",
  "replicas": {
   "ingest": 2,
   "dispatch": 2,
   "alerts": 2
  },
+ "database_reachable_from": {
+  "ingest -> dispatch-db": false,
+  "ingest -> alerts-db": false,
+  "dispatch -> dispatch-db": true,
+  "dispatch -> alerts-db": false,
+  "alerts -> dispatch-db": false,
+  "alerts -> alerts-db": true,
+  "console -> dispatch-db": false,
+  "console -> alerts-db": false
+ },
  "scenarios": {
   "rolling_restart": [
    {
     "ok": true,
+    "disturbance_s": 34.7,
     "load_ran_throughout": true,
-    "events_sent": 3785,
-    "missions": 191,
+    "other_load": {
+     "other_cpu_pct": 631.7,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 631.5
+     },
+     "disturbed": true
+    },
+    "events_sent": 5758,
+    "missions": 271,
     "unanswered_requests": 0,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 33.1,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 780.6,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 780.6
+     },
+     "disturbed": true
+    },
+    "events_sent": 6925,
+    "missions": 323,
+    "unanswered_requests": 3,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 30.1,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 640.5,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 640.4
+     },
+     "disturbed": true
+    },
+    "events_sent": 4812,
+    "missions": 241,
+    "unanswered_requests": 1,
     "violations": {
      "lost_events": 0,
      "phantom_events": 0,
@@ -34,9 +117,80 @@
   "kill_pods": [
    {
     "ok": true,
+    "disturbance_s": 16.7,
     "load_ran_throughout": true,
-    "events_sent": 4465,
-    "missions": 225,
+    "other_load": {
+     "other_cpu_pct": 876.0,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 875.8
+     },
+     "disturbed": true
+    },
+    "events_sent": 4526,
+    "missions": 127,
+    "unanswered_requests": 16,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 12.2,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 733.4,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 733.4
+     },
+     "disturbed": true
+    },
+    "events_sent": 3082,
+    "missions": 143,
+    "unanswered_requests": 4,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 17.6,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 796.7,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 796.6
+     },
+     "disturbed": true
+    },
+    "events_sent": 3712,
+    "missions": 121,
     "unanswered_requests": 0,
     "violations": {
      "lost_events": 0,
@@ -58,10 +212,81 @@
   "kill_broker": [
    {
     "ok": true,
+    "disturbance_s": 5.0,
     "load_ran_throughout": true,
-    "events_sent": 3415,
-    "missions": 164,
-    "unanswered_requests": 359,
+    "other_load": {
+     "other_cpu_pct": 375.6,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 375.6
+     },
+     "disturbed": true
+    },
+    "events_sent": 4218,
+    "missions": 147,
+    "unanswered_requests": 612,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 3.1,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 829.5,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 829.5
+     },
+     "disturbed": true
+    },
+    "events_sent": 3778,
+    "missions": 150,
+    "unanswered_requests": 425,
+    "violations": {
+     "lost_events": 0,
+     "phantom_events": 0,
+     "duplicate_effects": 0,
+     "wrong_robot_state": 0,
+     "wrong_mission_state": 0,
+     "missing_or_extra_missions": 0,
+     "history_errors": 0,
+     "order_errors": 0,
+     "counter_errors": 0,
+     "alert_errors": 0,
+     "console_errors": 0,
+     "not_drained": 0,
+     "dead_letter_errors": 0
+    }
+   },
+   {
+    "ok": true,
+    "disturbance_s": 4.6,
+    "load_ran_throughout": true,
+    "other_load": {
+     "other_cpu_pct": 814.2,
+     "steal_pct": 0.0,
+     "top": {
+      "python": 814.2
+     },
+     "disturbed": true
+    },
+    "events_sent": 3401,
+    "missions": 122,
+    "unanswered_requests": 568,
     "violations": {
      "lost_events": 0,
      "phantom_events": 0,
