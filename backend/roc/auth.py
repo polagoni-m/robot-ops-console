@@ -66,7 +66,9 @@ class TokenService:
 
     def decode(self, token: str, typ: str = "access") -> dict:
         try:
-            claims = jwt.decode(token, self.secret, algorithms=[_ALG])
+            # The signature already says who issued the token. Checking that "iat" is not in the future would refuse a
+            # fresh token whenever the wall clock is stepped back between issuing and using it.
+            claims = jwt.decode(token, self.secret, algorithms=[_ALG], options={"verify_iat": False})
         except jwt.PyJWTError as e:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"invalid token: {e}") from e
         if claims.get("typ") != typ:

@@ -186,3 +186,31 @@ def test_json_log_line_has_trace_id_and_context():
         out = json.loads(fmt.format(rec))
     assert out["trace_id"] == format(sp.get_span_context().trace_id, "032x")
     assert (out["msg"], out["event_id"], out["service"]) == ("hello w", "e1", "svc")
+
+
+@pytest.mark.parametrize("step", [-1.5, 1.5])
+def test_a_step_of_the_wall_clock_breaks_nothing(ing, ev_settings, monkeypatch, step):
+    """Seen on a machine whose clock is stepped by 1.5 s: tokens, stamps and the dedupe window have to cope."""
+    import datetime
+    import time as t
+
+    import jwt.api_jwt
+
+    user = User("gw", "gateway")
+    token = TokenService(ev_settings).issue(user)
+    stamp, real = t.time(), t.time
+
+    class Stepped(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.datetime.fromtimestamp(real() + step, tz)
+
+    monkeypatch.setattr(t, "time", lambda: real() + step)
+    monkeypatch.setattr(jwt.api_jwt, "datetime", Stepped)
+    assert TokenService(ev_settings).decode(token)["sub"] == "gw"
+    r = ing.post(
+        "/v1/telemetry",
+        json={"readings": [reading(stamp=stamp)]},
+        headers={"authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 202
