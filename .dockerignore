@@ -1,0 +1,13 @@
+.venv
+.git
+tools
+web/node_modules
+web/dist
+viewer-qt/build*
+traces
+.run
+**/__pycache__
+**/.env
+*.egg-info
+results
+docs

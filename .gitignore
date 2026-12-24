@@ -18,3 +18,4 @@ data/kitti/boxes/
 data/kitti/index.json
 *.egg-info/
 *.tsbuildinfo
+.env

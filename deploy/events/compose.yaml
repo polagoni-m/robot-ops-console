@@ -1,0 +1,203 @@
+# Event-driven services: two NATS JetStream servers, ingest, dispatch, alerts, console, one PostgreSQL per stateful service.
+#   scripts/events/gen_env.sh                                  # random secrets in deploy/events/.env (git-ignored)
+#   docker compose -f deploy/events/compose.yaml up -d --build --wait
+#   docker compose -f deploy/events/compose.yaml --profile observability up -d     # + Prometheus, Jaeger
+#   docker compose -f deploy/events/compose.yaml --profile demo up -d              # + simulated vehicles
+# Every port is bound to 127.0.0.1.
+name: roc-events
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  stop_grace_period: 15s
+
+x-service: &service
+  <<: *hardening
+  tmpfs: [/tmp]
+  mem_limit: 256m
+  cpus: 1.0
+
+x-common-env: &common-env
+  ROC_JWT_SECRET: ${ROC_JWT_SECRET:?run scripts/events/gen_env.sh}
+  ROC_NATS_URL: nats://nats-core:4222
+  ROC_NATS_TELEMETRY_URL: nats://nats-telemetry:4222
+  ROC_OTLP_ENDPOINT: ${ROC_OTLP_ENDPOINT:-}
+  ROC_LOG_LEVEL: ${ROC_LOG_LEVEL:-INFO}
+
+x-postgres: &postgres
+  <<: *hardening
+  image: postgres:16-alpine
+  user: postgres
+  # commit timestamps let the benchmark read exactly when an effect became durable
+  command: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40"]
+  tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
+  mem_limit: 256m
+  cpus: 1.0
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "roc", "-d", "postgres"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+x-nats-env: &nats-env
+  NATS_ADMIN_PASSWORD: ${NATS_ADMIN_PASSWORD:?}
+  NATS_INGEST_PASSWORD: ${NATS_INGEST_PASSWORD:?}
+  NATS_DISPATCH_PASSWORD: ${NATS_DISPATCH_PASSWORD:?}
+  NATS_ALERTS_PASSWORD: ${NATS_ALERTS_PASSWORD:?}
+  NATS_CONSOLE_PASSWORD: ${NATS_CONSOLE_PASSWORD:?}
+
+x-nats: &nats
+  <<: *hardening
+  build: {context: ../.., dockerfile: deploy/docker/nats.Dockerfile}
+  image: roc-events/nats:local
+  mem_limit: 256m
+  cpus: 1.0
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+services:
+  # Missions, alerts, progress: flushed to disk before the acknowledgement.
+  nats-core:
+    <<: *nats
+    environment: {<<: *nats-env, NATS_SYNC_INTERVAL: "${NATS_CORE_SYNC:-always}"}
+    volumes: ["nats-core:/data"]
+    networks: [core]
+    ports: ["127.0.0.1:14222:4222", "127.0.0.1:18222:8222"]
+
+  # Readings: flushed once a second. See backend/roc/events/topology.py for why there are two.
+  nats-telemetry:
+    <<: *nats
+    environment: {<<: *nats-env, NATS_SYNC_INTERVAL: "${NATS_TELEMETRY_SYNC:-1s}"}
+    volumes: ["nats-telemetry:/data"]
+    networks: [telemetry]
+    ports: ["127.0.0.1:14223:4222", "127.0.0.1:18223:8222"]
+
+  # Creates the streams and durable consumers, then exits.
+  topology:
+    <<: *service
+    build: {context: ../.., dockerfile: deploy/docker/dispatch.Dockerfile}
+    image: roc-events/dispatch:local
+    command: ["python", "-m", "roc.events.topology"]
+    restart: "no"
+    healthcheck: {disable: true}
+    environment:
+      ROC_NATS_URL: nats://nats-core:4222
+      ROC_NATS_TELEMETRY_URL: nats://nats-telemetry:4222
+      ROC_NATS_USER: admin
+      ROC_NATS_PASSWORD: ${NATS_ADMIN_PASSWORD:?}
+    networks: [core, telemetry]
+    depends_on: {nats-core: {condition: service_healthy}, nats-telemetry: {condition: service_healthy}}
+
+  dispatch-db:
+    <<: *postgres
+    environment: {POSTGRES_USER: roc, POSTGRES_DB: dispatch, POSTGRES_PASSWORD: "${DISPATCH_DB_PASSWORD:?}"}
+    volumes: ["dispatch-db:/var/lib/postgresql/data"]
+    networks: [dispatch-db]
+
+  alerts-db:
+    <<: *postgres
+    environment: {POSTGRES_USER: roc, POSTGRES_DB: alerts, POSTGRES_PASSWORD: "${ALERTS_DB_PASSWORD:?}"}
+    volumes: ["alerts-db:/var/lib/postgresql/data"]
+    networks: [alerts-db]
+
+  ingest:
+    <<: *service
+    build: {context: ../.., dockerfile: deploy/docker/ingest.Dockerfile}
+    image: roc-events/ingest:local
+    environment: {<<: *common-env, ROC_NATS_USER: ingest, ROC_NATS_PASSWORD: "${NATS_INGEST_PASSWORD:?}"}
+    networks: [edge, core, telemetry]
+    ports: ["127.0.0.1:18000:18000"]
+    depends_on: {topology: {condition: service_completed_successfully}}
+
+  dispatch:
+    <<: *service
+    build: {context: ../.., dockerfile: deploy/docker/dispatch.Dockerfile}
+    image: roc-events/dispatch:local
+    environment:
+      <<: *common-env
+      ROC_NATS_USER: dispatch
+      ROC_NATS_PASSWORD: ${NATS_DISPATCH_PASSWORD:?}
+      ROC_PG_DSN: postgresql://roc:${DISPATCH_DB_PASSWORD:?}@dispatch-db:5432/dispatch
+    networks: [edge, core, dispatch-db]
+    ports: ["127.0.0.1:18001:18000"]
+    depends_on: {topology: {condition: service_completed_successfully}, dispatch-db: {condition: service_healthy}}
+
+  alerts:
+    <<: *service
+    build: {context: ../.., dockerfile: deploy/docker/alerts.Dockerfile}
+    image: roc-events/alerts:local
+    environment:
+      <<: *common-env
+      ROC_NATS_USER: alerts
+      ROC_NATS_PASSWORD: ${NATS_ALERTS_PASSWORD:?}
+      ROC_PG_DSN: postgresql://roc:${ALERTS_DB_PASSWORD:?}@alerts-db:5432/alerts
+    networks: [edge, core, telemetry, alerts-db]
+    ports: ["127.0.0.1:18002:18000"]
+    depends_on: {topology: {condition: service_completed_successfully}, alerts-db: {condition: service_healthy}}
+
+  console:
+    <<: *service
+    build: {context: ../.., dockerfile: deploy/docker/api.Dockerfile, args: {EXTRAS: events}}
+    image: roc-events/console:local
+    environment:
+      <<: *common-env
+      ROC_NATS_USER: console
+      ROC_NATS_PASSWORD: ${NATS_CONSOLE_PASSWORD:?}
+      ROC_USERS: ${ROC_USERS:?}
+      ROC_ENABLE_WEBRTC: "0"
+      ROC_TRACE_FILE: ""
+    networks: [edge, core]
+    ports: ["127.0.0.1:18003:17000"]
+    depends_on: {topology: {condition: service_completed_successfully}}
+
+  # Simulated vehicles driving missions through the public APIs.
+  vehicles:
+    <<: *service
+    profiles: [demo]
+    image: roc-events/dispatch:local
+    command: ["python", "-m", "roc.events.vehicles"]
+    healthcheck: {disable: true}
+    environment: {ROC_USERS: "${ROC_USERS:?}", ROC_VEHICLES: "${ROC_VEHICLES:-8}"}
+    networks: [edge]
+    depends_on: {ingest: {condition: service_healthy}, dispatch: {condition: service_healthy}, console: {condition: service_healthy}}
+
+  prometheus:
+    <<: *hardening
+    profiles: [observability]
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=1d"]
+    tmpfs: ["/prometheus:uid=65534,gid=65534"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+    networks: [edge]
+    ports: ["127.0.0.1:18090:9090"]
+    mem_limit: 256m
+
+  jaeger:
+    <<: *hardening
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.23.0
+    tmpfs: [/tmp]
+    networks: [edge]
+    ports: ["127.0.0.1:18686:16686"]
+    mem_limit: 256m
+
+# One network per database: a service cannot reach a database it does not own.
+networks:
+  edge:
+  core:
+  telemetry:
+  dispatch-db: {internal: true}
+  alerts-db: {internal: true}
+
+volumes:
+  nats-core:
+  nats-telemetry:
+  dispatch-db:
+  alerts-db:

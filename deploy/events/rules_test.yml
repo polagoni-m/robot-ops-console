@@ -1,0 +1,49 @@
+rule_files: [rules.yml]
+evaluation_interval: 1s
+tests:
+  - interval: 1s
+    input_series:
+      - series: 'roc_events_holdback_blocked_keys{scope="robot",instance="alerts:18000"}'
+        values: "0x10 1x20 0x10"
+      - series: 'roc_events_outbox_oldest_seconds{instance="dispatch:18000"}'
+        values: "0+1x40"
+      - series: 'roc_events_consumer_lag{consumer="alerts-telemetry"}'
+        values: "0x5 6000x40"
+      - series: 'roc_events_consumed_total{consumer="dispatch-progress",result="dead_lettered"}'
+        values: "0x10 1x30"
+    alert_rule_test:
+      - eval_time: 9s
+        alertname: EventKeyBlocked
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: EventKeyBlocked
+        exp_alerts:
+          - exp_labels: {severity: critical, scope: robot, instance: "alerts:18000"}
+            exp_annotations: {summary: "1 robot key(s) blocked behind a missing event"}
+      - eval_time: 35s
+        alertname: EventKeyBlocked
+        exp_alerts: []
+      - eval_time: 10s
+        alertname: OutboxStuck
+        exp_alerts: []
+      - eval_time: 12s
+        alertname: OutboxStuck
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: "dispatch:18000"}
+            exp_annotations: {summary: "dispatch:18000 has committed events the broker has not accepted"}
+      - eval_time: 15s
+        alertname: EventConsumerLagging
+        exp_alerts: []
+      - eval_time: 25s
+        alertname: EventConsumerLagging
+        exp_alerts:
+          - exp_labels: {severity: warning, consumer: alerts-telemetry}
+            exp_annotations: {summary: "alerts-telemetry is 6000 events behind"}
+      - eval_time: 9s
+        alertname: EventsDeadLettered
+        exp_alerts: []
+      - eval_time: 20s
+        alertname: EventsDeadLettered
+        exp_alerts:
+          - exp_labels: {severity: warning, consumer: dispatch-progress, result: dead_lettered}
+            exp_annotations: {summary: "dispatch-progress dead-lettered events; inspect with roc.events.dlq list"}

@@ -1,0 +1,31 @@
+# Unit tests: deploy/events/rules_test.yml (promtool test rules).
+groups:
+  - name: roc-events
+    rules:
+      - alert: EventServiceDown
+        expr: up{job="roc-events"} == 0
+        for: 5s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.instance }} does not answer scrapes"}
+      - alert: EventConsumerLagging
+        expr: roc_events_consumer_lag > 5000
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.consumer }} is {{ $value }} events behind"}
+      - alert: EventsDeadLettered
+        expr: increase(roc_events_consumed_total{result="dead_lettered"}[5m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.consumer }} dead-lettered events; inspect with roc.events.dlq list"}
+      - alert: EventKeyBlocked
+        # one robot or mission waits for an event that never came: replay the dead letter, or skip the gap
+        expr: roc_events_holdback_blocked_keys > 0
+        labels: {severity: critical}
+        annotations: {summary: "{{ $value }} {{ $labels.scope }} key(s) blocked behind a missing event"}
+      - alert: EventGapSkipped
+        expr: increase(roc_events_gap_skips_total[10m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "a sequence gap in {{ $labels.scope }} was skipped ({{ $labels.actor }})"}
+      - alert: OutboxStuck
+        expr: roc_events_outbox_oldest_seconds > 10
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.instance }} has committed events the broker has not accepted"}

@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 1s
+  evaluation_interval: 1s
+  scrape_timeout: 900ms
+
+rule_files: [rules.yml]
+
+scrape_configs:
+  - job_name: roc-events
+    static_configs:
+      - targets: ["ingest:18000", "dispatch:18000", "alerts:18000"]
+  - job_name: roc-api
+    static_configs:
+      - targets: ["console:17000"]
