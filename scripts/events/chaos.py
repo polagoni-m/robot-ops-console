@@ -7,7 +7,7 @@ Each trial starts the load generator (a separate process with its own ledger), i
 events are flowing, removes it, waits for the backlog to drain and runs check.py against the ledger.
 
   recovery_s  from removing the fault until the affected part does useful work again: a consumer's
-              acknowledged position moves, or ingest answers 202
+              acknowledged position moves, or ingest accepts a reading
   drain_s     from removing the fault until, after recovery, every consumer stays within its own pre-fault
               lag for a full second. The load keeps running meanwhile. Then the run ends, everything must
               drain to zero, and the outboxes must be empty.
@@ -349,7 +349,7 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
             load.wait(120)
         else:
             time.sleep(trial.down_s)
-        acked = {c: v["acked"] for c, v in s.rows[-1][1].items()} if s.rows else {}
+        acked = {c: v["acked"] for _, row in s.rows for c, v in row.items()}  # last known, also with a broker down
         trial_heal_start = now()
         trial.heal()
         t_heal = now() if name.startswith(("poison", "duplicated")) else trial_heal_start
@@ -384,8 +384,10 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
     res = json.loads(chk.stdout)
     after = [(t, r) for t, r in s.rows if t >= t_heal]
     if trial.via_ingest:
-        oks = (json.loads(x) for x in ledger.read_text().splitlines() if '"accepted"' in x)
-        recovery = next((e["t"] - t_heal for e in oks if e["t"] > t_heal), None)
+        led = [json.loads(x) for x in ledger.read_text().splitlines()]
+        readings = {e["id"] for e in led if e["k"] == "reading"}  # progress goes to the other broker
+        oks = (e["t"] for e in led if e["k"] == "accepted" and e["ids"][0] in readings)
+        recovery = next((t - t_heal for t in oks if t > t_heal), None)
     else:
         recovery = next(
             (t - t_heal for t, r in after if any(c in r and r[c]["acked"] > acked.get(c, 0) for c in trial.affected)),
@@ -434,6 +436,9 @@ def spread(xs: list) -> dict | None:
     return {"median": round(statistics.median(xs), 2), "min": round(min(xs), 2), "max": round(max(xs), 2), "n": len(xs)}
 
 
+PRIOR: dict[str, dict] = {}  # scenarios already in --out, when --update replaces some of them
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--trials", type=int, default=1)
@@ -441,6 +446,7 @@ def main() -> int:
     p.add_argument("--seconds", type=float, default=14)
     p.add_argument("--vehicles", type=int, default=20)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--update", help="replace the --only scenarios in an existing --out file; the text says why")
     a = p.parse_args()
     names = a.only.split(",") if a.only else list(SCENARIOS)
     sh(
@@ -464,6 +470,14 @@ def main() -> int:
         },
         "scenarios": {},
     }
+    if a.update:
+        old = json.loads(a.out.read_text())
+        PRIOR.update({n: {"note": a.update} for n in names})
+        out = {
+            "setup": old["setup"],
+            "setup_of_replaced": {**out["setup"], "scenarios": names},
+            "scenarios": old["scenarios"],
+        }
     bad = 0
     for name in names:
         trials, aside = [], []
@@ -488,6 +502,7 @@ def main() -> int:
             "fault": SCENARIOS[name].__doc__,
             "trials": trials,
             "disturbed_and_repeated": aside,
+            **{k: v for k, v in PRIOR.get(name, {}).items() if k == "note"},
             "passed": sum(t["ok"] for t in trials),
             "events_sent": sum(t["events_sent"] for t in trials),
             "lost": sum(t["violations"]["lost_events"] for t in trials),
