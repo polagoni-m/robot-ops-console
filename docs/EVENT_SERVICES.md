@@ -156,15 +156,17 @@ duration and every latency use one clock, `CLOCK_MONOTONIC_RAW` of the one host;
 Time stamps carried inside events are for ordering and display and are never subtracted. A step is sustained when 97% of
 its events were committed before it ended. Values are the median (min to max) of the repeats.
 Setup: <!--v:load.setup--><!--/v-->.
-Measured at commit `<!--v:load.commit--><!--/v-->`. Trials repeated because other programs were using the CPU, by the rule in
+Measured at commit `<!--v:load.commit--><!--/v-->`. The service code has changed since then in places that
+[this diff](../results/events/code_since_timing.diff) shows in full: how the schema is applied at start-up, the answer to a request that loses a
+database race, and a time-stamp check on tokens that was dropped. Consumers, outbox, ordering, broker access and the SQL of every request are the same, so
+the timings were not repeated. Trials repeated because other programs were using the CPU, by the rule in
 `scripts/events/measure_env.py`: <!--v:load.repeated--><!--/v--> load steps, <!--v:chaos.repeated--><!--/v--> fault trials.
 
-**Why that clock.** The first load runs showed tails of more than a second. The disk was the first suspect, because a separate flush
-probe had shown a stall of the same length at the same moment. In the next runs the probe stayed at a few milliseconds and the
-tail was still there, always the same size. Comparing clocks settled it: on this machine the wall clock is stepped
-forward again and again (<!--v:clock.steps--><!--/v--> steps of <!--v:clock.size--><!--/v--> during the <!--v:clock.runs--><!--/v--> load trials below), and `CLOCK_MONOTONIC`, which is slewed, runs slow against the raw one. The probe
-had used the wall clock as well and was fooled the same way. All measurements moved to the raw clock (`scripts/events/clock.py`,
-with a test for a step), and the earlier data was thrown away. Steps that happened during a trial are listed in the result files.
+**Why that clock.** On this machine the wall clock is stepped forward again and again (<!--v:clock.steps--><!--/v--> steps of
+<!--v:clock.size--><!--/v--> during the <!--v:clock.runs--><!--/v--> load trials below), and `CLOCK_MONOTONIC`, which is slewed, runs slow against the raw one. A latency
+taken across a step has a false tail of the same length, and a disk probe that uses the wall clock shows a matching false stall.
+All measurements therefore use the raw clock (`scripts/events/clock.py`, with a test for a step); data taken before that was
+discarded. Steps that happened during a trial are listed in the result files.
 
 A separate thread flushes 4 KB to the same disk ten times a second during each step. The column *slowest disk flush* shows
 its worst case, since one slow flush delays everything queued behind it.
@@ -225,43 +227,42 @@ Every log line is JSON with `trace_id` and `span_id`. Each service exposes `/met
 outbox depth and age, held and blocked keys, retries, dead letters and refusals. `deploy/events/rules.yml` has the alert
 rules and `rules_test.yml` their tests.
 
-## Debugging write-up: a view that looked live and had stopped
+## Two failures and what the code does about them
 
-**Symptom.** After a SIGKILL of the core broker every database matched the ledger and every consumer had caught up, but
-`check.py` reported missions missing from the console. `/api/missions` said `connected: true, caught_up: true`. The next
-experiment then failed as well, although the fault it injected had nothing to do with the console.
+### A console view that looks live and has stopped
 
-**Narrowing down.** The console was the one consumer that had lost anything, so the streams were intact. Its log had
-the disconnect and the reconnect, and after that nothing: no error, no further event. Its position stood at the last
-event before the kill. So the connection was back and the task reading from it was gone.
+**Symptom.** After a SIGKILL of the core broker every database matches the ledger and every consumer has caught up, but
+`check.py` reports missions missing from the console, while `/api/missions` says `connected: true, caught_up: true`. Later
+experiments fail as well, whatever fault they inject.
 
-**Cause.** The feed resubscribes after a lost connection. Right after the broker restarts, that request can time out. In
-nats-py the timeout error is a subclass of `asyncio.TimeoutError`, and the loop already caught that class to mean "the
-stream is quiet". That branch went on to use the subscription, which did not exist yet, and raised `AttributeError`.
-Nothing awaits a background task, so Python kept the exception and said nothing. The connection flag and the
-last known `caught_up` value stayed true.
+**Evidence.** The console is the one consumer that has lost anything, so the streams are intact. Its log has the disconnect and the
+reconnect and then nothing: no error, no further event. Its position stands at the last event before the kill. The
+connection is back and the task reading from it is gone.
 
-**Fix.** Subscribing and reading are separate steps, a supervising loop logs any exception and starts over from the
+**Cause.** The feed resubscribes after a lost connection, and right after a broker restart that request can time out. In
+nats-py the timeout error is a subclass of `asyncio.TimeoutError`, which the read loop took to mean "the stream is quiet". That
+branch then used a subscription that did not exist and raised `AttributeError`. Nothing awaits a background task, so Python kept the
+exception to itself, and the last known `caught_up` stayed true.
+
+**What the code does now.** Subscribing and reading are separate steps, a supervising loop logs any exception and starts over from the
 last sequence it saw, and `caught_up` drops to false as soon as following stops. The regression test kills a real broker container; it
-fails on the old code and is one of the mutations above.
+fails on the earlier code and is one of the mutations above.
 
-**What it shows.** A health flag has to be derived from work being done. The databases and the lag metric were
-right the whole time, and the comparison with an outside record is what exposed the gap.
+### Start-up that deadlocks with live requests
 
-## A second one: a restart that failed somebody else's request
+**Symptom.** In the third of three rolling restarts under load on Kubernetes, creating a mission was answered with a plain-text 500
+([output](../results/events/kind_first_attempt.txt)).
 
-**Symptom.** On Kubernetes a rolling restart under load passed twice. The third time a mission was refused with a plain-text 500
-([output](../results/events/kind_first_attempt.txt)). It was one request, and it came while replicas were starting.
+**Cause.** Every starting replica applied the schema, all of it `IF NOT EXISTS`. `CREATE INDEX IF NOT EXISTS` locks its table against
+writers before it looks whether the index is there, and the locks are kept until the transaction ends. The new replica held `outbox`
+and wanted `missions`; a request on a running replica held `missions` and wanted `outbox`. PostgreSQL ends such a deadlock by failing one of
+the two, and creating a mission was the one change that did not turn that into a 503.
 
-**Cause.** Every starting replica applied the schema, all of it `IF NOT EXISTS` and so assumed harmless. `CREATE INDEX IF NOT EXISTS`
-locks its table against writers before it looks whether the index is there, and the locks are kept until the transaction ends. The
-new replica held `outbox` and wanted `missions`; a request on an old replica held `missions` and wanted `outbox`. PostgreSQL ended
-the deadlock by failing the request, and creating a mission was the one change that did not turn that into a 503.
-
-**Fix.** The schema is applied when its hash is not yet recorded in the database, so an ordinary restart takes none of those locks. A lost
-race answers 503 on every endpoint, which clients repeat safely. A test with replicas starting during a stream of
-requests failed with `DeadlockDetectedError` on the old code, and two mutations cover the halves of the fix. Compose never showed
-this, because there a service is alone when it starts.
+**What the code does now.** The schema is applied when its hash is not yet recorded in the database, so an ordinary restart takes none of
+those locks. A request that loses a race answers 503 on every endpoint, which clients repeat safely.
+`test_replicas_starting_during_requests_do_not_break_them` fails with `DeadlockDetectedError` on the earlier code; two more tests and two mutations
+cover each half. The Compose runs cannot show this, because there a service is alone when it starts. The Kubernetes table below is
+from the code with this change.
 
 ## Running it
 
@@ -293,7 +294,7 @@ id, because the broker would drop the old one without an error.
 and alerts, brokers and databases as StatefulSets, a NetworkPolicy per database, startup, readiness and liveness probes, and
 a 3 s pre-stop delay so a pod leaves the service before it stops. `scripts/events/kind_test.sh` creates a local kind cluster
 (<!--v:kind.version--><!--/v-->), applies it, disturbs it while the load generator runs and uses the same checker.
-<!--v:kind.note--><!--/v-->
+Other programs were using the machine during these trials, so they check correctness and give no timings.<!--v:kind.note--><!--/v-->
 
 <!--v:kind.table--><!--/v-->
 

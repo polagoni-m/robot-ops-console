@@ -81,7 +81,7 @@ docker compose -f deploy/events/compose.yaml up -d --build --wait
 scripts/events/smoke.sh        # settings, a checked clean run, a short failure run
 ```
 
-Durations and latencies here are measured with the host's raw hardware clock (`CLOCK_MONOTONIC_RAW`). Design, guarantees and their limits, all result tables and a debugging write-up: [docs/EVENT_SERVICES.md](docs/EVENT_SERVICES.md).
+Durations and latencies here are measured with the host's raw hardware clock (`CLOCK_MONOTONIC_RAW`). Design, guarantees and their limits, all result tables and a debugging write-up of two failures: [docs/EVENT_SERVICES.md](docs/EVENT_SERVICES.md).
 
 ## Quick start (local processes, no Docker)
 

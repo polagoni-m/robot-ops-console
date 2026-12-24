@@ -144,8 +144,14 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path)
     p.add_argument("--only", default="")
+    p.add_argument("--resume", action="store_true", help="keep the rows already in --out and run the others")
     a = p.parse_args()
-    todo = [m for m in MUTATIONS if not a.only or m[0] in a.only.split(",")]
+    rows = json.loads(a.out.read_text())["rows"] if a.resume else []
+    done = {r["mutation"] for r in rows}
+    todo = [m for m in MUTATIONS if (not a.only or m[0] in a.only.split(",")) and m[0] not in done]
+    if not todo:
+        print("nothing left to run")
+        return 0
     with tempfile.TemporaryDirectory(prefix="roc-mut-") as d:
         copy = Path(d) / "repo"
         shutil.copytree(
@@ -162,7 +168,6 @@ def main() -> int:
         code, out = run(copy, " ".join(sorted({m[5] for m in todo})))
         assert code == 0, "the tests fail on the unchanged code:\n" + out[-3000:]
         print("unchanged code: tests pass", flush=True)
-        rows = []
         for m in todo:
             name, what, file, _, _, tests = m
             f = copy / file
@@ -185,11 +190,11 @@ def main() -> int:
                 }
             )
             print(f"{'caught  ' if caught else 'SURVIVED'} {name}: {rows[-1]['failure']}", flush=True)
-    res = {"mutations": len(rows), "caught": sum(r["caught"] for r in rows), "rows": rows}
+            res = {"mutations": len(rows), "caught": sum(r["caught"] for r in rows), "rows": rows}
+            if a.out:
+                a.out.parent.mkdir(parents=True, exist_ok=True)
+                a.out.write_text(json.dumps(res, indent=1) + "\n")
     print(f"{res['caught']} of {res['mutations']} caught")
-    if a.out:
-        a.out.parent.mkdir(parents=True, exist_ok=True)
-        a.out.write_text(json.dumps(res, indent=1) + "\n")
     return 0 if res["caught"] == res["mutations"] else 1
 
 
