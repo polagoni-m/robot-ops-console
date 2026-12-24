@@ -1,0 +1,97 @@
+{
+ "image": "nats:2.14.11-alpine",
+ "message_bytes": 400,
+ "publishes_in_flight": 200,
+ "repeats": 5,
+ "fdatasync_4k": {
+  "n": 500,
+  "p50_ms": 2.33,
+  "p99_ms": 5.09
+ },
+ "cases": [
+  {
+   "sync_interval": "always",
+   "retention": "interest",
+   "other_load": {
+    "other_cpu_pct": 0.7,
+    "steal_pct": 0.0,
+    "top": {},
+    "disturbed": false
+   },
+   "publish_per_s": {
+    "median": 442,
+    "min": 434,
+    "max": 446
+   },
+   "consume_per_s": {
+    "median": 431,
+    "min": 152,
+    "max": 445
+   }
+  },
+  {
+   "sync_interval": "always",
+   "retention": "limits",
+   "other_load": {
+    "other_cpu_pct": 1.1,
+    "steal_pct": 0.0,
+    "top": {},
+    "disturbed": false
+   },
+   "publish_per_s": {
+    "median": 414,
+    "min": 402,
+    "max": 429
+   },
+   "consume_per_s": {
+    "median": 38418,
+    "min": 35098,
+    "max": 41339
+   }
+  },
+  {
+   "sync_interval": "1s",
+   "retention": "interest",
+   "other_load": {
+    "other_cpu_pct": 2.8,
+    "steal_pct": 0.0,
+    "top": {
+     "systemd": 1.6
+    },
+    "disturbed": false
+   },
+   "publish_per_s": {
+    "median": 30835,
+    "min": 29592,
+    "max": 30940
+   },
+   "consume_per_s": {
+    "median": 41569,
+    "min": 41046,
+    "max": 42823
+   }
+  },
+  {
+   "sync_interval": "1s",
+   "retention": "limits",
+   "other_load": {
+    "other_cpu_pct": 3.8,
+    "steal_pct": 0.0,
+    "top": {
+     "systemd": 1.7
+    },
+    "disturbed": false
+   },
+   "publish_per_s": {
+    "median": 31613,
+    "min": 25877,
+    "max": 31981
+   },
+   "consume_per_s": {
+    "median": 43029,
+    "min": 30492,
+    "max": 44626
+   }
+  }
+ ]
+}

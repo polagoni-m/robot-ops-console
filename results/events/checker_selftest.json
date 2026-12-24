@@ -1,0 +1,57 @@
+{
+  "clean_before": true,
+  "clean_after": true,
+  "exit_code_when_seeded": 1,
+  "cases": [
+    {
+      "seeded": "lost telemetry event",
+      "expected": "lost_events",
+      "reported": {
+        "lost_events": 2
+      },
+      "caught": true
+    },
+    {
+      "seeded": "telemetry event counted twice",
+      "expected": "duplicate_effects",
+      "reported": {
+        "duplicate_effects": 1
+      },
+      "caught": true
+    },
+    {
+      "seeded": "mission change applied twice",
+      "expected": "duplicate_effects",
+      "reported": {
+        "duplicate_effects": 1,
+        "order_errors": 1
+      },
+      "caught": true
+    },
+    {
+      "seeded": "lost mission change",
+      "expected": "lost_events",
+      "reported": {
+        "lost_events": 1
+      },
+      "caught": true
+    },
+    {
+      "seeded": "mission changes applied out of order",
+      "expected": "order_errors",
+      "reported": {
+        "order_errors": 1
+      },
+      "caught": true
+    },
+    {
+      "seeded": "extra mission",
+      "expected": "missing_or_extra_missions",
+      "reported": {
+        "missing_or_extra_missions": 1
+      },
+      "caught": true
+    }
+  ],
+  "ok": true
+}

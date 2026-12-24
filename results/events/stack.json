@@ -1,0 +1,246 @@
+{
+ "checks": 48,
+ "failed": 0,
+ "rows": [
+  [
+   "core broker flushes every write before acknowledging it",
+   true,
+   "True"
+  ],
+  [
+   "telemetry broker flushes once a second",
+   true,
+   "1000000000"
+  ],
+  [
+   "stream PROGRESS: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 268435456)"
+  ],
+  [
+   "stream MISSIONS: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 536870912)"
+  ],
+  [
+   "stream ALERTS: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 134217728)"
+  ],
+  [
+   "stream DLQ: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 67108864)"
+  ],
+  [
+   "stream TELEMETRY: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 268435456)"
+  ],
+  [
+   "stream DLQ_TELEMETRY: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 67108864)"
+  ],
+  [
+   "ingest: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "ingest: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "ingest: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "ingest: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "dispatch: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "dispatch: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "dispatch: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "dispatch: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "alerts: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "alerts: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "alerts: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "alerts: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "console: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "console: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "console: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "console: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "nats-core: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "nats-core: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "nats-core: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "nats-core: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "nats-telemetry: not root",
+   true,
+   "uid 10001"
+  ],
+  [
+   "nats-telemetry: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "nats-telemetry: published on loopback at most",
+   true,
+   "['127.0.0.1']"
+  ],
+  [
+   "nats-telemetry: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "dispatch-db: not root",
+   true,
+   "uid 70"
+  ],
+  [
+   "dispatch-db: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "dispatch-db: published on loopback at most",
+   true,
+   "[]"
+  ],
+  [
+   "dispatch-db: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "alerts-db: not root",
+   true,
+   "uid 70"
+  ],
+  [
+   "alerts-db: read-only root, no capabilities, no new privileges",
+   true,
+   ""
+  ],
+  [
+   "alerts-db: published on loopback at most",
+   true,
+   "[]"
+  ],
+  [
+   "alerts-db: no secret in the image",
+   true,
+   ""
+  ],
+  [
+   "ingest -> dispatch-db",
+   true,
+   "closed"
+  ],
+  [
+   "ingest -> alerts-db",
+   true,
+   "closed"
+  ],
+  [
+   "dispatch -> dispatch-db",
+   true,
+   "open"
+  ],
+  [
+   "dispatch -> alerts-db",
+   true,
+   "closed"
+  ],
+  [
+   "alerts -> dispatch-db",
+   true,
+   "closed"
+  ],
+  [
+   "alerts -> alerts-db",
+   true,
+   "open"
+  ],
+  [
+   "console -> dispatch-db",
+   true,
+   "closed"
+  ],
+  [
+   "console -> alerts-db",
+   true,
+   "closed"
+  ]
+ ]
+}
