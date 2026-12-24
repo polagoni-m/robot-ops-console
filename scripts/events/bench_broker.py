@@ -21,6 +21,7 @@ import uuid
 from pathlib import Path
 
 import nats
+from measure_env import OtherLoad, check_disk
 from nats.js import api
 
 IMAGE = "nats:2.14.11-alpine"
@@ -98,8 +99,11 @@ async def main() -> None:
         "cases": [],
     }
     for sync, retention in CASES:
+        check_disk()
+        other = OtherLoad()
         runs = [await one(sync, retention) for _ in range(a.repeats)]
-        row = {"sync_interval": sync, "retention": retention}
+        load = other.result()
+        row = {"sync_interval": sync, "retention": retention, "other_load": load}
         for k in runs[0]:
             xs = [r[k] for r in runs]
             row[k] = {"median": round(statistics.median(xs)), "min": round(min(xs)), "max": round(max(xs))}

@@ -11,7 +11,7 @@ mkdir -p .run/kind
 scripts/events/gen_env.sh
 [ "${KEEP:-0}" = 1 ] || trap 'kind delete cluster --name $CLUSTER' EXIT
 kind create cluster --name $CLUSTER --config deploy/k8s/kind-events.yaml ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --wait 90s
-docker pull -q postgres:16-alpine >/dev/null 2>&1 || true
+docker image inspect postgres:16-alpine >/dev/null 2>&1 || docker pull -q postgres:16-alpine
 for i in roc-events/{ingest,dispatch,alerts,console,nats}:local postgres:16-alpine; do
   # docker save, not "kind load": with the containerd image store the latter asks for every platform of an image
   docker save --platform "$(docker version -f '{{.Server.Os}}/{{.Server.Arch}}')" "$i" | docker exec -i $CLUSTER-control-plane ctr -n k8s.io images import - >/dev/null

@@ -5,11 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT=.run/smoke
+BUILD=${BUILD---build}  # BUILD= uses the images as they are
 mkdir -p "$OUT"
 ONLY=kill_ingest,kill_dispatch,kill_alerts,kill_core_broker,partition_dispatch,duplicated_and_reordered,poison_event,slow_consumer
 [ "${1:-}" = --all ] && ONLY=
 scripts/events/gen_env.sh
-docker compose -f deploy/events/compose.yaml up -d --build --wait
+docker compose -f deploy/events/compose.yaml up -d $BUILD --wait
 python scripts/events/stack_check.py
 RUN=s$(date +%s)
 python scripts/events/loadgen.py --run "$RUN" --ledger "$OUT/clean.jsonl" --seconds 12

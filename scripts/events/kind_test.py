@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 os.environ["ROC_STACK"] = "kind"
+from measure_env import OtherLoad, check_disk, provenance  # noqa: E402
 from stack import CONSUMERS, KUBECTL, consumer_state, query, sh  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -73,6 +74,8 @@ def reachable(app: str, db: str) -> bool:
 
 
 def trial(name: str, disturb, seconds: float) -> dict:
+    check_disk()
+    other = OtherLoad()
     run = f"k{uuid.uuid4().hex[:7]}"
     ledger = HERE.parents[1] / f".run/kind/{run}.jsonl"
     load = subprocess.Popen(
@@ -101,6 +104,7 @@ def trial(name: str, disturb, seconds: float) -> dict:
         "ok": ok,
         "disturbance_s": round(took, 1),
         "load_ran_throughout": overlapped,
+        "other_load": other.result(),
         **{k: r[k] for k in ("events_sent", "missions", "unanswered_requests", "violations")},
     }
 
@@ -113,7 +117,7 @@ def main() -> int:
     network = {f"{x} -> {db}": reachable(x, db) for x in (*APPS, "console") for db in ("dispatch-db", "alerts-db")}
     isolated = network == {k: k in ("dispatch -> dispatch-db", "alerts -> alerts-db") for k in network}
     print(f"{'ok  ' if isolated else 'FAIL'} each database is reachable from its own service alone")
-    out = {"kubernetes": json.loads(sh(*KUBECTL, "version", "-o", "json"))["serverVersion"]["gitVersion"],
+    out = {**provenance(), "kubernetes": json.loads(sh(*KUBECTL, "version", "-o", "json"))["serverVersion"]["gitVersion"],
            "replicas": {x: len(pods(x)) for x in APPS}, "database_reachable_from": network, "scenarios": {}}  # fmt: skip
     for f, seconds in ((rolling_restart, 75), (kill_pods, 25), (kill_broker, 25)):
         out["scenarios"][f.__name__] = [trial(f.__name__, f, seconds) for _ in range(a.trials)]

@@ -12,6 +12,7 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
   stop_grace_period: 15s
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "2"}}
 
 x-service: &service
   <<: *hardening
@@ -31,7 +32,7 @@ x-postgres: &postgres
   image: postgres:16-alpine
   user: postgres
   # commit timestamps let the benchmark read exactly when an effect became durable
-  command: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40"]
+  command: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40", "-c", "max_wal_size=256MB", "-c", "min_wal_size=64MB"]
   tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
   mem_limit: 256m
   cpus: 1.0

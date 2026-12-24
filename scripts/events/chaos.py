@@ -27,6 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
+from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
 from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, ROOT, cid, consumer_state, dlq_tool, get_json, psql, query, sh
 
 HERE = Path(__file__).resolve().parent
@@ -453,15 +454,28 @@ def main() -> int:
     )
     get_json(f"{INGEST}/readyz")
     out = {
-        "setup": {"vehicles": a.vehicles, "seconds": a.seconds, "kernel": platform.release(), "cpus_per_container": 1},
+        "setup": {
+            **provenance(),
+            "vehicles": a.vehicles,
+            "seconds": a.seconds,
+            "kernel": platform.release(),
+            "cpus_per_container": 1,
+        },
         "scenarios": {},
     }
     bad = 0
     for name in names:
-        trials = []
+        trials, aside = [], []
         for i in range(a.trials):
-            t0 = time.time()
-            r = run_trial(name, a.seconds, a.vehicles, seed=1000 + i)
+            for attempt in range(MAX_REPEATS + 1):
+                check_disk()
+                other, t0 = OtherLoad(), time.time()
+                r = run_trial(name, a.seconds, a.vehicles, seed=1000 + i)
+                r["other_load"] = other.result()
+                if not (r["ok"] and r["other_load"]["disturbed"] and attempt < MAX_REPEATS):
+                    break
+                aside.append(r)
+                print(f"disturbed, repeating: {r['other_load']}", flush=True)
             trials.append(r)
             bad += not r["ok"]
             print(
@@ -472,6 +486,7 @@ def main() -> int:
         out["scenarios"][name] = {
             "fault": SCENARIOS[name].__doc__,
             "trials": trials,
+            "disturbed_and_repeated": aside,
             "passed": sum(t["ok"] for t in trials),
             "events_sent": sum(t["events_sent"] for t in trials),
             "lost": sum(t["violations"]["lost_events"] for t in trials),

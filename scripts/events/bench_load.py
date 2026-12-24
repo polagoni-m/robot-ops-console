@@ -32,6 +32,7 @@ import uuid
 from pathlib import Path
 
 from httpc import Client, NoAnswer
+from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
 from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, cid, consumer_state, get_json, login, query
 
 SERVICES = ("ingest", "dispatch", "alerts", "console", "nats-core", "nats-telemetry", "dispatch-db", "alerts-db")
@@ -275,10 +276,18 @@ async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[st
     """Raise the rate until a step is not sustained in any repeat, then do one more to see the plateau."""
     out, over = [], 0
     for rate in rates:
-        runs = []
+        runs, aside = [], []
         for _ in range(repeats):
-            await asyncio.sleep(2)
-            r = await step(rate)
+            for attempt in range(MAX_REPEATS + 1):
+                check_disk()
+                await asyncio.sleep(2)
+                other = OtherLoad()
+                r = await step(rate)
+                r["other_load"] = other.result()
+                if not r["other_load"]["disturbed"] or attempt == MAX_REPEATS:
+                    break
+                aside.append(r)
+                print(f"disturbed, repeating: {r['other_load']}", flush=True)
             runs.append(r)
             print(
                 f"{name} {rate:>6g}/s -> {r['committed_per_s']:>7g}/s "
@@ -298,6 +307,7 @@ async def ramp(name: str, rates: list[float], repeats: int, step, keys: tuple[st
                 for c in runs[0]["containers"]
             },
             "raw": runs,
+            "disturbed_and_repeated": aside,
         }
         out.append(s)
         over += s["sustained_runs"] == 0
@@ -324,6 +334,7 @@ async def main() -> None:
     }
     out = {
         "setup": {
+            **provenance(),
             "host_cpus": os.cpu_count(),
             "kernel": platform.release(),
             "load_avg_before": round(os.getloadavg()[0], 2),
