@@ -1,0 +1,74 @@
+{
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z0-9_.:-]{8,160}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "mission.progress_reported"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "source": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Source",
+      "type": "string"
+    },
+    "time": {
+      "maximum": 100000000000.0,
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "data": {
+      "properties": {
+        "robot_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "mission_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Mission Id",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "EN_ROUTE",
+            "LOADED",
+            "COMPLETED"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "stamp": {
+          "maximum": 100000000000.0,
+          "minimum": 0,
+          "title": "Stamp",
+          "type": "number"
+        }
+      },
+      "required": [
+        "robot_id",
+        "mission_id",
+        "phase",
+        "stamp"
+      ],
+      "title": "MissionProgressReported",
+      "type": "object"
+    }
+  },
+  "required": [
+    "data",
+    "id",
+    "schema_version",
+    "source",
+    "time",
+    "type"
+  ],
+  "title": "mission.progress_reported v1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

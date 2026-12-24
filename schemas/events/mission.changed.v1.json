@@ -1,0 +1,133 @@
+{
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z0-9_.:-]{8,160}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "mission.changed"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "source": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Source",
+      "type": "string"
+    },
+    "time": {
+      "maximum": 100000000000.0,
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "data": {
+      "description": "Full mission snapshot after a state change.",
+      "properties": {
+        "mission_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Mission Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "CREATED",
+            "ASSIGNED",
+            "EN_ROUTE",
+            "LOADED",
+            "COMPLETED",
+            "CANCELLED",
+            "FAILED"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "robot_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Robot Id"
+        },
+        "robot_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Position in this robot's mission history",
+          "title": "Robot Seq"
+        },
+        "pickup": {
+          "title": "Pickup",
+          "type": "string"
+        },
+        "dropoff": {
+          "title": "Dropoff",
+          "type": "string"
+        },
+        "priority": {
+          "maximum": 9,
+          "minimum": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "actor": {
+          "title": "Actor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id",
+        "state",
+        "version",
+        "pickup",
+        "dropoff",
+        "priority",
+        "actor"
+      ],
+      "title": "MissionChanged",
+      "type": "object"
+    }
+  },
+  "required": [
+    "data",
+    "id",
+    "schema_version",
+    "source",
+    "time",
+    "type"
+  ],
+  "title": "mission.changed v1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

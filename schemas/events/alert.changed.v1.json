@@ -1,0 +1,115 @@
+{
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z0-9_.:-]{8,160}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "alert.changed"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "source": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Source",
+      "type": "string"
+    },
+    "time": {
+      "maximum": 100000000000.0,
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "data": {
+      "properties": {
+        "alert_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Alert Id",
+          "type": "string"
+        },
+        "robot_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "rule": {
+          "enum": [
+            "ROBOT_FAULT",
+            "LOW_BATTERY"
+          ],
+          "title": "Rule",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "warning",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "OPEN",
+            "CLEARED"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "mission_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mission Id"
+        },
+        "reading_seq": {
+          "minimum": 1,
+          "title": "Reading Seq",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "alert_id",
+        "robot_id",
+        "rule",
+        "severity",
+        "state",
+        "reading_seq"
+      ],
+      "title": "AlertChanged",
+      "type": "object"
+    }
+  },
+  "required": [
+    "data",
+    "id",
+    "schema_version",
+    "source",
+    "time",
+    "type"
+  ],
+  "title": "alert.changed v1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,68 @@
+[
+  {
+    "id": "r1.0123456789abcdef",
+    "type": "telemetry.reported",
+    "schema_version": 1,
+    "source": "ingest",
+    "time": 1766000000.25,
+    "data": {
+      "robot_id": "r1",
+      "seq": 42,
+      "stamp": 1766000000.23,
+      "lat": 42.34,
+      "lon": -71.09,
+      "battery_pct": 81.5,
+      "status": "OK",
+      "mission_id": null
+    }
+  },
+  {
+    "id": "r1.fedcba9876543210",
+    "type": "mission.progress_reported",
+    "schema_version": 1,
+    "source": "ingest",
+    "time": 1766000000.25,
+    "data": {
+      "robot_id": "r1",
+      "mission_id": "m-1",
+      "phase": "LOADED",
+      "stamp": 1766000000.23
+    }
+  },
+  {
+    "id": "mission.m-1.3",
+    "type": "mission.changed",
+    "schema_version": 1,
+    "source": "dispatch",
+    "time": 1766000000.25,
+    "data": {
+      "mission_id": "m-1",
+      "state": "EN_ROUTE",
+      "version": 3,
+      "robot_id": "r1",
+      "robot_seq": 2,
+      "pickup": "pit-1",
+      "dropoff": "crusher-1",
+      "priority": 5,
+      "reason": null,
+      "actor": "robot:r1"
+    }
+  },
+  {
+    "id": "alert.a-1.OPEN",
+    "type": "alert.changed",
+    "schema_version": 1,
+    "source": "alerts",
+    "time": 1766000000.25,
+    "data": {
+      "alert_id": "a-1",
+      "robot_id": "r1",
+      "rule": "LOW_BATTERY",
+      "severity": "warning",
+      "state": "OPEN",
+      "value": 18.5,
+      "mission_id": "m-1",
+      "reading_seq": 42
+    }
+  }
+]
