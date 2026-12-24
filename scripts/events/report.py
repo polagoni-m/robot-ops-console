@@ -207,6 +207,10 @@ def values() -> dict[str, str]:
     full = [x for x in mi if x["sustained_runs"] == x["runs"] and x["offered_per_s"] >= 50]
     ratio = [x["containers"]["nats-core"]["disk_writes_per_s"]["median"] / x["offered_per_s"] for x in full]
     v["load.flush_ratio"] = f"{min(ratio):.1f} to {max(ratio):.1f}"
+    v["load.flush_need"] = f"{round(100 * min(ratio), -1):.0f} to {round(100 * max(ratio), -1):.0f}"
+    jumps = [j / 1000 for s in te + mi for x in s["raw"] for j in x["wall_clock_steps_ms"]]
+    v["clock.steps"], v["clock.size"] = str(len(jumps)), f"{min(jumps):.1f} to {max(jumps):.1f} s"
+    v["clock.runs"] = str(sum(len(s["raw"]) for s in te + mi))
     v["load.flush_peak"] = num(max(x["containers"]["nats-core"]["disk_writes_per_s"]["median"] for x in mi))
     v["load.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in te + mi))
     v["chaos.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in sc.values()))

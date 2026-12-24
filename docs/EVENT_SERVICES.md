@@ -159,10 +159,10 @@ Setup: <!--v:load.setup--><!--/v-->.
 Measured at commit `<!--v:load.commit--><!--/v-->`. Trials repeated because other programs were using the CPU, by the rule in
 `scripts/events/measure_env.py`: <!--v:load.repeated--><!--/v--> load steps, <!--v:chaos.repeated--><!--/v--> fault trials.
 
-**Why that clock.** The first load runs showed tails of about 1.5 s. The disk was the first suspect, because a separate flush
+**Why that clock.** The first load runs showed tails of more than a second. The disk was the first suspect, because a separate flush
 probe had shown a stall of the same length at the same moment. In the next runs the probe stayed at a few milliseconds and the
 tail was still there, always the same size. Comparing clocks settled it: on this machine the wall clock is stepped
-forward by about 1.5 s roughly every 32 s, and `CLOCK_MONOTONIC`, which is slewed, runs several percent slow. The probe
+forward again and again (<!--v:clock.steps--><!--/v--> steps of <!--v:clock.size--><!--/v--> during the <!--v:clock.runs--><!--/v--> load trials below), and `CLOCK_MONOTONIC`, which is slewed, runs slow against the raw one. The probe
 had used the wall clock as well and was fooled the same way. All measurements moved to the raw clock (`scripts/events/clock.py`,
 with a test for a step), and the earlier data was thrown away. Steps that happened during a trial are listed in the result files.
 
@@ -206,7 +206,7 @@ are the single trials around the limit, with the median of the independent flush
 <!--v:load.trials_table--><!--/v-->
 
 In the failed trial at 100/s that median was <!--v:load.slow_flush--><!--/v-->, against <!--v:load.normal_flush--><!--/v--> in the others at 75 to 150/s, for the whole trial:
-the disk was slow and the broker could not write the roughly 240 records a second this rate needs. The third trial at 200/s ran at the
+the disk was slow and the broker could not write the <!--v:load.flush_need--><!--/v--> records a second this rate needs. The third trial at 200/s ran at the
 limit with a milder slowdown; why it fell so far behind was not established. The headline rate is the highest one held in every
 trial up to it, measured with every message flushed.
 
@@ -247,6 +247,21 @@ fails on the old code and is one of the mutations above.
 
 **What it shows.** A health flag has to be derived from work being done. The databases and the lag metric were
 right the whole time, and the comparison with an outside record is what exposed the gap.
+
+## A second one: a restart that failed somebody else's request
+
+**Symptom.** On Kubernetes a rolling restart under load passed twice. The third time a mission was refused with a plain-text 500
+([output](../results/events/kind_first_attempt.txt)). It was one request, and it came while replicas were starting.
+
+**Cause.** Every starting replica applied the schema, all of it `IF NOT EXISTS` and so assumed harmless. `CREATE INDEX IF NOT EXISTS`
+locks its table against writers before it looks whether the index is there, and the locks are kept until the transaction ends. The
+new replica held `outbox` and wanted `missions`; a request on an old replica held `missions` and wanted `outbox`. PostgreSQL ended
+the deadlock by failing the request, and creating a mission was the one change that did not turn that into a 503.
+
+**Fix.** The schema is applied when its hash is not yet recorded in the database, so an ordinary restart takes none of those locks. A lost
+race answers 503 on every endpoint, which clients repeat safely. A test with replicas starting during a stream of
+requests failed with `DeadlockDetectedError` on the old code, and two mutations cover the halves of the fix. Compose never showed
+this, because there a service is alone when it starts.
 
 ## Running it
 

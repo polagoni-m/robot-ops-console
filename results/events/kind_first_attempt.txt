@@ -1,0 +1,50 @@
+Three-trial kind run before the deadlock fix, stopped by the third rolling restart: POST /v1/missions got a plain-text 500.
+
+ok   each database is reachable from its own service alone
+ok   rolling_restart: sent=6245 missions=269 disturbance=45 s under_load=True 
+ok   rolling_restart: sent=5289 missions=235 disturbance=30 s under_load=True 
+Traceback (most recent call last):
+  File "scripts/events/loadgen.py", line 200, in <module>
+    asyncio.run(main())
+  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "scripts/events/loadgen.py", line 194, in main
+    await asyncio.gather(*(v.run(deadline) for v in fleet))
+  File "scripts/events/loadgen.py", line 169, in run
+    await self.drive("FAILED" if x < 0.08 else "CANCELLED" if x < 0.25 else "COMPLETED")
+  File "scripts/events/loadgen.py", line 145, in drive
+    status, m = await self.until_answered(self.dispatch, "POST", "/v1/missions", body, h)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "scripts/events/loadgen.py", line 55, in until_answered
+    status, _, j = await client.request(method, path, body, headers)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "scripts/events/httpc.py", line 57, in request
+    return status, hd, json.loads(payload) if payload else None
+                       ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+Traceback (most recent call last):
+  File "scripts/events/kind_test.py", line 131, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "scripts/events/kind_test.py", line 124, in main
+    out["scenarios"][f.__name__] = [trial(f.__name__, f, seconds) for _ in range(a.trials)]
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "scripts/events/kind_test.py", line 89, in trial
+    assert load.wait(180) == 0
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError
