@@ -14,7 +14,7 @@ from . import outbox, telemetry
 from .broker import Brokers, cancel_all
 from .config import EventSettings
 from .consumer import Consumer, prune_inbox
-from .db import UNAVAILABLE, open_pool, ping
+from .db import CONTENTION, UNAVAILABLE, open_pool, ping
 from .sequencing import Sequencer
 from .topology import CONSUMERS, STREAMS
 
@@ -89,7 +89,7 @@ class Runtime:
             await asyncio.sleep(PRUNE_EVERY_S)
 
 
-def answer_503_when_database_is_down(app: FastAPI) -> None:
+def answer_503_when_a_retry_helps(app: FastAPI) -> None:
     """The outcome is unknown (the connection may have died during the commit), so ask for a retry. That is
     safe: creating is keyed by Idempotency-Key and every other change by the version it was based on."""
 
@@ -99,6 +99,13 @@ def answer_503_when_database_is_down(app: FastAPI) -> None:
 
     for cls in UNAVAILABLE:
         app.add_exception_handler(cls, handler)
+
+    async def lost_race(_req, exc: Exception):
+        log.warning("a request lost against another transaction (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "try again"}, 503, {"Retry-After": "1"})
+
+    for cls in CONTENTION:
+        app.add_exception_handler(cls, lost_race)
 
 
 def add_ordering_routes(app: FastAPI, rt: Runtime) -> None:

@@ -20,7 +20,7 @@ from . import outbox, telemetry, topology
 from .config import EventSettings
 from .envelope import AlertChanged, Event, Ident
 from .sequencing import Sequencer
-from .stateful import Runtime, add_ordering_routes, answer_503_when_database_is_down
+from .stateful import Runtime, add_ordering_routes, answer_503_when_a_retry_helps
 from .web import create_service, serve
 
 log = logging.getLogger("roc.events.alerts")
@@ -204,7 +204,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     app = create_service("alerts", settings, metrics, startup, shutdown, rt.checks)
     app.state.runtime = rt
     add_ordering_routes(app, rt)
-    answer_503_when_database_is_down(app)
+    answer_503_when_a_retry_helps(app)
 
     @app.get("/v1/robots")
     async def robots(

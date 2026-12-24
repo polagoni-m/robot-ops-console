@@ -54,7 +54,10 @@ class Client:
             w.close()
         else:
             self._idle.append(conn)
-        return status, hd, json.loads(payload) if payload else None
+        try:
+            return status, hd, json.loads(payload) if payload else None
+        except ValueError:
+            raise RuntimeError(f"{method} {path}: {status} with a body that is not JSON: {payload[:200]!r}") from None
 
     def close(self) -> None:
         for _, w in self._idle:

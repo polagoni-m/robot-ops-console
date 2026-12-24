@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 
 import asyncpg
@@ -92,7 +93,14 @@ async def open_pool(dsn: str, schema_sql: str, attempts: int = 60, **kw) -> asyn
             await asyncio.sleep(0.5)
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(7201)")  # replicas starting together take turns
-        await conn.execute(MESSAGING_SQL + schema_sql)
+        # Skipped when nothing is new. CREATE INDEX IF NOT EXISTS locks its table against writers even if the index is
+        # there, and in one transaction with the others that can deadlock with requests on the running replicas.
+        sql = MESSAGING_SQL + schema_sql
+        digest = hashlib.sha256(sql.encode()).hexdigest()
+        await conn.execute("CREATE TABLE IF NOT EXISTS schema_applied (digest text PRIMARY KEY)")
+        if not await conn.fetchval("SELECT true FROM schema_applied WHERE digest = $1", digest):
+            await conn.execute(sql)
+            await conn.execute("INSERT INTO schema_applied VALUES ($1)", digest)
     return pool
 
 

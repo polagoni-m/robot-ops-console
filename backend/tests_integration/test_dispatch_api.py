@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 
+import asyncpg
 import pytest
 
 from conftest import auth, until
 from helpers import GW, OP, get_mission, mission_event, new_mission, progress, reading, send
-from roc.events import topology
+from roc.events import dispatch, topology
 from roc.events.broker import Broker, BrokerUnavailableError
+from roc.events.db import open_pool
 from roc.events.dlq import entries
 
 VIEWER = auth("v", "viewer")
@@ -65,6 +67,56 @@ async def test_idempotency_key(world):
         assert await d.pool.fetchval("SELECT count(*) FROM outbox") == 1
         assert (await post(d, "/v1/missions", {**body, "priority": 1}, h)).status_code == 422
         assert (await post(d, "/v1/missions", body, OP)).status_code == 422  # header missing
+
+
+async def test_replicas_starting_during_requests_do_not_break_them(world):
+    """A replica that starts applies the schema. That used to lock tables in another order than a request does,
+    and PostgreSQL ended the deadlock by failing one of the two."""
+    async with world.service("dispatch") as d:
+        dsn = world.settings("dispatch").pg_dsn
+
+        async def restarts():
+            for _ in range(25):
+                await (await open_pool(dsn, dispatch.SCHEMA_SQL)).close()
+
+        async def creates():
+            codes = []
+            while not starting.done():
+                h = {**OP, "Idempotency-Key": uuid.uuid4().hex}
+                codes.append((await post(d, "/v1/missions", {"pickup": "a", "dropoff": "b"}, h)).status_code)
+            return codes
+
+        starting = asyncio.create_task(restarts())
+        codes = sum(await asyncio.gather(*(creates() for _ in range(6))), [])
+        await starting
+        assert len(codes) > 50 and set(codes) == {201}
+
+
+async def test_a_starting_replica_does_not_wait_for_open_transactions(world):
+    async with world.service("dispatch") as d, world.connect("dispatch") as other:
+        async with other.transaction():
+            await other.execute(
+                "INSERT INTO missions (id, state, pickup, dropoff, priority, created_by) "
+                "VALUES ('x', 'CREATED', 'a', 'b', 5, 't')"
+            )
+            pool = await asyncio.wait_for(open_pool(world.settings("dispatch").pg_dsn, dispatch.SCHEMA_SQL), 5)
+            await pool.close()
+        assert (await d.http.get("/v1/missions/x", headers=OP)).status_code == 200
+
+
+async def test_create_that_loses_a_deadlock_asks_for_a_retry(world, monkeypatch):
+    async with world.service("dispatch") as d:
+        real, h = dispatch.record_change, {**OP, "Idempotency-Key": uuid.uuid4().hex}
+
+        async def victim(*_a, **_k):
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+
+        monkeypatch.setattr(dispatch, "record_change", victim)
+        r = await post(d, "/v1/missions", {"pickup": "a", "dropoff": "b"}, h)
+        assert r.status_code == 503 and r.headers["retry-after"] == "1"
+        monkeypatch.setattr(dispatch, "record_change", real)
+        assert (await post(d, "/v1/missions", {"pickup": "a", "dropoff": "b"}, h)).status_code == 201
+        assert await d.pool.fetchval("SELECT count(*) FROM missions") == 1
 
 
 async def test_query_filters_and_pages(world):

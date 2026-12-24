@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from ..auth import User, current_user, require_operator
 from . import outbox, telemetry, topology
 from .config import EventSettings
-from .db import CONTENTION
 from .envelope import (
     PHASE_STEP,
     TERMINAL,
@@ -30,7 +29,7 @@ from .envelope import (
     PermanentError,
 )
 from .sequencing import Sequencer
-from .stateful import Runtime, add_ordering_routes, answer_503_when_database_is_down
+from .stateful import Runtime, add_ordering_routes, answer_503_when_a_retry_helps
 from .web import create_service, serve
 
 log = logging.getLogger("roc.events.dispatch")
@@ -265,7 +264,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     app = create_service("dispatch", settings, metrics, startup, shutdown, rt.checks)
     app.state.runtime = rt
     add_ordering_routes(app, rt)
-    answer_503_when_database_is_down(app)
+    answer_503_when_a_retry_helps(app)
 
     def reply(resp: Response, m: asyncpg.Record) -> dict:
         resp.headers["ETag"] = f'"{m["version"]}"'
@@ -376,8 +375,6 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
             if e.constraint_name == "one_active_mission_per_robot":
                 raise HTTPException(409, "robot already has an active mission") from None
             raise
-        except CONTENTION:
-            raise HTTPException(503, "try again", {"Retry-After": "1"}) from None
         rt.relay.wake()
         return m
 
