@@ -48,7 +48,7 @@ MUTATIONS = [
      "WHERE id = $1 AND version = $2 RETURNING *", "WHERE id = $1 AND $2::int > 0 RETURNING *",
      IT + "test_dispatch_api.py::test_concurrent_changes_to_one_version_let_exactly_one_win"),
     ("no_if_match_check", "the version sent by the client is ignored", E + "dispatch.py",
-     'if m["version"] != expected:', "if False:",
+     'if m["version"] != expected:', 'expected = m["version"]\n                if False:',
      IT + "test_dispatch_api.py::test_if_match_is_required_and_checked"),
     ("no_holdback", "events are applied in arrival order", E + "sequencing.py",
      "        if seq > last + 1:\n", "        if False:\n",
@@ -63,8 +63,8 @@ MUTATIONS = [
      '"INSERT INTO gap_skips (scope, key, from_seq, to_seq, actor) VALUES ($1, $2, $3, $4, $5)"', '"SELECT $1::text, $2::text, $3::bigint, $4::bigint, $5::text"',
      IT + "test_ordering.py::test_gap_is_skipped_automatically_after_the_deadline_and_leaves_a_record"),
     ("old_reading_wins", "a late reading replaces newer robot state", E + "alerts.py",
-     "WHERE r.last_seq < excluded.last_seq RETURNING true", "RETURNING true",
-     IT + "test_ordering.py"),
+     "WHERE r.last_seq < excluded.last_seq RETURNING", "RETURNING",
+     IT + "test_ordering.py::test_late_readings_are_counted_and_do_not_overwrite_newer_state"),
     ("dead_letter_dropped", "a failing event is acknowledged without a copy in the dead-letter stream", E + "consumer.py",
      "            await self.broker.publish(\n                f\"dlq.", "            await asyncio.sleep(0)\n            0 and await self.broker.publish(\n                f\"dlq.",
      IT + "test_delivery.py::test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed"),
@@ -130,7 +130,7 @@ def run(copy: Path, tests: str) -> tuple[int, str]:
 
 
 def reason(out: str) -> str:
-    hit = re.findall(r"^(?:FAILED|ERROR) (.+)$", out, re.M)
+    hit = re.findall(r"^(?:FAILED|ERROR) (\S+::.+)$", out, re.M)
     return re.sub(r"\s+", " ", hit[0])[:200] if hit else out.strip().splitlines()[-1][:200]
 
 

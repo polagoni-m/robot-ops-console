@@ -1,14 +1,19 @@
-"""Handles on the running compose stack for the experiment scripts: endpoints, accounts, docker commands."""
+"""Handles on the running stack for the experiment scripts: endpoints, accounts, docker commands.
+
+ROC_STACK=kind talks to the kind cluster of kind_test.sh, the default is the compose stack."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "deploy/events/compose.yaml")]
+KIND = os.environ.get("ROC_STACK") == "kind"
+KUBECTL = ["kubectl", "--kubeconfig", str(ROOT / ".run/kind/kubeconfig"), "-n", "roc-events"]
 INGEST, DISPATCH, ALERTS = (f"http://127.0.0.1:{p}" for p in (18000, 18001, 18002))
 CONSOLE = "http://127.0.0.1:18003"
 NATS_MONITORS = ("http://127.0.0.1:18222", "http://127.0.0.1:18223")  # core, telemetry
@@ -49,21 +54,8 @@ def login(role: str) -> dict[str, str]:
 
 def psql(db: str, sql: str) -> str:
     """Run SQL as the database owner inside the database container. Output: unaligned, '|' separated."""
-    return sh(
-        "docker",
-        "exec",
-        "-i",
-        cid(f"{db}-db"),
-        "psql",
-        "-qAt",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-U",
-        "roc",
-        "-d",
-        db,
-        stdin=sql,
-    )
+    run_in = [*KUBECTL, "exec", "-i", f"{db}-db-0", "--"] if KIND else ["docker", "exec", "-i", cid(f"{db}-db")]
+    return sh(*run_in, "psql", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "roc", "-d", db, stdin=sql)
 
 
 def query(db: str, sql: str) -> list[dict]:
@@ -92,4 +84,7 @@ def consumer_state(timeout: float = 1.0) -> dict[str, dict]:
 
 def dlq_tool(*args: str) -> str:
     """Run the dead-letter tool in a one-off container with the admin account."""
-    return sh(*COMPOSE, "run", "--rm", "-T", "--no-deps", "topology", "python", "-m", "roc.events.dlq", *args)
+    run_in = (
+        [*KUBECTL, "exec", "deploy/admin", "--"] if KIND else [*COMPOSE, "run", "--rm", "-T", "--no-deps", "topology"]
+    )
+    return sh(*run_in, "python", "-m", "roc.events.dlq", *args)

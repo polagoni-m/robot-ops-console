@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS robot_state (
   completed       int NOT NULL DEFAULT 0,
   failed          int NOT NULL DEFAULT 0,
   cancelled       int NOT NULL DEFAULT 0,
+  open_alerts     text[] NOT NULL DEFAULT '{}',  -- rules open in `alerts`; saves two queries per reading
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS robot_timeline (
@@ -92,10 +93,12 @@ async def _emit(conn: asyncpg.Connection, a: asyncpg.Record, seq: int) -> None:
 
 
 async def set_alert(
-    conn: asyncpg.Connection, t, rule: str, severity: str, active: bool | None, value: float | None
+    conn: asyncpg.Connection, t, is_open: bool, rule: str, severity: str, active: bool | None, value: float | None
 ) -> None:
-    """active: True opens the alert if needed, False clears it if open, None leaves it as it is."""
-    if active is True:
+    """active: True opens the alert, False clears it, None leaves it as it is. The caller holds the robot's row lock."""
+    if active is None or active == is_open:
+        return
+    if active:
         a = await conn.fetchrow(
             "INSERT INTO alerts (id, robot_id, rule, severity, state, value, mission_id, opened_seq) "
             "VALUES ($1, $2, $3, $4, 'OPEN', $5, $6, $7) "
@@ -108,15 +111,17 @@ async def set_alert(
             t.mission_id,
             t.seq,
         )
-    elif active is False:
+    else:
         a = await conn.fetchrow(
             "UPDATE alerts SET state = 'CLEARED', cleared_at = now() "
             "WHERE robot_id = $1 AND rule = $2 AND state = 'OPEN' RETURNING *",
             t.robot_id,
             rule,
         )
-    else:
-        return
+    change = "array_append" if active else "array_remove"
+    await conn.execute(
+        f"UPDATE robot_state SET open_alerts = {change}(open_alerts, $2) WHERE robot_id = $1", t.robot_id, rule
+    )
     if a is not None:
         await _emit(conn, a, t.seq)
         log.info("alert %s", a["state"].lower(), extra={"ctx": {"robot_id": t.robot_id, "rule": rule}})
@@ -124,12 +129,12 @@ async def set_alert(
 
 async def on_telemetry(conn: asyncpg.Connection, ev: Event) -> str | None:
     t = ev.data
-    newest = await conn.fetchval(
+    open_alerts = await conn.fetchval(
         "INSERT INTO robot_state AS r (robot_id, last_seq, stamp, lat, lon, battery_pct, status, readings) "
         "VALUES ($1, $2, $3, $4, $5, $6, $7, 1) "
         "ON CONFLICT (robot_id) DO UPDATE SET last_seq = excluded.last_seq, stamp = excluded.stamp, "
         "lat = excluded.lat, lon = excluded.lon, battery_pct = excluded.battery_pct, status = excluded.status, "
-        "readings = r.readings + 1, updated_at = now() WHERE r.last_seq < excluded.last_seq RETURNING true",
+        "readings = r.readings + 1, updated_at = now() WHERE r.last_seq < excluded.last_seq RETURNING r.open_alerts",
         t.robot_id,
         t.seq,
         t.stamp,
@@ -138,15 +143,15 @@ async def on_telemetry(conn: asyncpg.Connection, ev: Event) -> str | None:
         t.battery_pct,
         t.status,
     )
-    if not newest:
+    if open_alerts is None:  # a newer reading was here first
         await conn.execute(
             "UPDATE robot_state SET readings = readings + 1, late_readings = late_readings + 1 WHERE robot_id = $1",
             t.robot_id,
         )
         return "late"
-    await set_alert(conn, t, "ROBOT_FAULT", "critical", t.status == "FAULT", None)
+    await set_alert(conn, t, "ROBOT_FAULT" in open_alerts, "ROBOT_FAULT", "critical", t.status == "FAULT", None)
     low = True if t.battery_pct < LOW_BATTERY_PCT else (False if t.battery_pct >= CLEAR_BATTERY_PCT else None)
-    await set_alert(conn, t, "LOW_BATTERY", "warning", low, t.battery_pct)
+    await set_alert(conn, t, "LOW_BATTERY" in open_alerts, "LOW_BATTERY", "warning", low, t.battery_pct)
     return None
 
 

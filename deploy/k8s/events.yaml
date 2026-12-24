@@ -1,0 +1,412 @@
+# The event services on Kubernetes. scripts/events/kind_test.sh creates a local kind cluster, applies this and tests
+# rolling restarts and pod kills under load. Secrets: roc-env, created from deploy/events/.env by that script.
+apiVersion: v1
+kind: Namespace
+metadata: {name: roc-events, labels: {pod-security.kubernetes.io/enforce: restricted}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nats-core, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: nats-core}
+  ports:
+    - {name: main, port: 4222, targetPort: 4222}
+    - {name: monitor, port: 8222, targetPort: 8222, nodePort: 30222}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: nats-core, namespace: roc-events}
+spec:
+  serviceName: nats-core
+  replicas: 1
+  selector: {matchLabels: {app: nats-core}}
+  template:
+    metadata: {labels: {app: nats-core}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nats
+          image: roc-events/nats:local
+          imagePullPolicy: IfNotPresent
+          envFrom: [{secretRef: {name: roc-env}}]
+          env: [{name: NATS_SYNC_INTERVAL, value: "always"}]
+          ports: [{containerPort: 4222}, {containerPort: 8222}]
+          readinessProbe: {httpGet: {path: "/healthz?js-enabled-only=true", port: 8222}, periodSeconds: 2}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 2Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nats-telemetry, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: nats-telemetry}
+  ports:
+    - {name: main, port: 4222, targetPort: 4222}
+    - {name: monitor, port: 8222, targetPort: 8222, nodePort: 30223}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: nats-telemetry, namespace: roc-events}
+spec:
+  serviceName: nats-telemetry
+  replicas: 1
+  selector: {matchLabels: {app: nats-telemetry}}
+  template:
+    metadata: {labels: {app: nats-telemetry}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nats
+          image: roc-events/nats:local
+          imagePullPolicy: IfNotPresent
+          envFrom: [{secretRef: {name: roc-env}}]
+          env: [{name: NATS_SYNC_INTERVAL, value: "1s"}]
+          ports: [{containerPort: 4222}, {containerPort: 8222}]
+          readinessProbe: {httpGet: {path: "/healthz?js-enabled-only=true", port: 8222}, periodSeconds: 2}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 2Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dispatch-db, namespace: roc-events}
+spec:
+  selector: {app: dispatch-db}
+  ports:
+    - {name: main, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: dispatch-db, namespace: roc-events}
+spec:
+  serviceName: dispatch-db
+  replicas: 1
+  selector: {matchLabels: {app: dispatch-db}}
+  template:
+    metadata: {labels: {app: dispatch-db}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          args: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40"]
+          env:
+            - {name: POSTGRES_USER, value: "roc"}
+            - {name: POSTGRES_DB, value: "dispatch"}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: DISPATCH_DB_PASSWORD}}}
+            - {name: PGDATA, value: "/data/pg"}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -U, roc, -d, dispatch]}, periodSeconds: 2}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /data}, {name: tmp, mountPath: /tmp}, {name: tmp, mountPath: /var/run/postgresql}]
+      volumes: [{name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+# The database accepts connections from the service that owns it and from nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dispatch-db, namespace: roc-events}
+spec:
+  podSelector: {matchLabels: {app: dispatch-db}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: dispatch}}}], ports: [{port: 5432}]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alerts-db, namespace: roc-events}
+spec:
+  selector: {app: alerts-db}
+  ports:
+    - {name: main, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: alerts-db, namespace: roc-events}
+spec:
+  serviceName: alerts-db
+  replicas: 1
+  selector: {matchLabels: {app: alerts-db}}
+  template:
+    metadata: {labels: {app: alerts-db}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          args: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40"]
+          env:
+            - {name: POSTGRES_USER, value: "roc"}
+            - {name: POSTGRES_DB, value: "alerts"}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: ALERTS_DB_PASSWORD}}}
+            - {name: PGDATA, value: "/data/pg"}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -h, 127.0.0.1, -U, roc, -d, alerts]}, periodSeconds: 2}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /data}, {name: tmp, mountPath: /tmp}, {name: tmp, mountPath: /var/run/postgresql}]
+      volumes: [{name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+# The database accepts connections from the service that owns it and from nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alerts-db, namespace: roc-events}
+spec:
+  podSelector: {matchLabels: {app: alerts-db}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: alerts}}}], ports: [{port: 5432}]}]
+---
+# Creates the streams and durable consumers.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: topology, namespace: roc-events}
+spec:
+  backoffLimit: 10
+  template:
+    metadata: {labels: {app: topology}}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: topology
+          image: roc-events/dispatch:local
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, roc.events.topology]
+          env:
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "admin"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_ADMIN_PASSWORD}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ingest, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: ingest}
+  ports:
+    - {name: main, port: 18000, targetPort: 18000, nodePort: 30000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ingest, namespace: roc-events}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: ingest}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  template:
+    metadata:
+      labels: {app: ingest}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "18000"}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: ingest
+          image: roc-events/ingest:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: ROC_JWT_SECRET, valueFrom: {secretKeyRef: {name: roc-env, key: ROC_JWT_SECRET}}}
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "ingest"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_INGEST_PASSWORD}}}
+          ports: [{containerPort: 18000}]
+          startupProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 1, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /readyz, port: 18000}, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 10, timeoutSeconds: 3}
+          # keep answering while the endpoint is being removed from the service
+          lifecycle: {preStop: {sleep: {seconds: 3}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dispatch, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: dispatch}
+  ports:
+    - {name: main, port: 18000, targetPort: 18000, nodePort: 30001}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dispatch, namespace: roc-events}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: dispatch}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  template:
+    metadata:
+      labels: {app: dispatch}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "18000"}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: dispatch
+          image: roc-events/dispatch:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: ROC_JWT_SECRET, valueFrom: {secretKeyRef: {name: roc-env, key: ROC_JWT_SECRET}}}
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "dispatch"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_DISPATCH_PASSWORD}}}
+            - {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: DISPATCH_DB_PASSWORD}}}
+            - {name: ROC_PG_DSN, value: "postgresql://roc:$(DB_PASSWORD)@dispatch-db:5432/dispatch"}
+          ports: [{containerPort: 18000}]
+          startupProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 1, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /readyz, port: 18000}, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 10, timeoutSeconds: 3}
+          # keep answering while the endpoint is being removed from the service
+          lifecycle: {preStop: {sleep: {seconds: 3}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alerts, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: alerts}
+  ports:
+    - {name: main, port: 18000, targetPort: 18000, nodePort: 30002}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alerts, namespace: roc-events}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: alerts}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  template:
+    metadata:
+      labels: {app: alerts}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "18000"}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: alerts
+          image: roc-events/alerts:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: ROC_JWT_SECRET, valueFrom: {secretKeyRef: {name: roc-env, key: ROC_JWT_SECRET}}}
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "alerts"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_ALERTS_PASSWORD}}}
+            - {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: ALERTS_DB_PASSWORD}}}
+            - {name: ROC_PG_DSN, value: "postgresql://roc:$(DB_PASSWORD)@alerts-db:5432/alerts"}
+          ports: [{containerPort: 18000}]
+          startupProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 1, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /readyz, port: 18000}, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /healthz, port: 18000}, periodSeconds: 10, timeoutSeconds: 3}
+          # keep answering while the endpoint is being removed from the service
+          lifecycle: {preStop: {sleep: {seconds: 3}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: console, namespace: roc-events}
+spec:
+  type: NodePort
+  selector: {app: console}
+  ports:
+    - {name: main, port: 17000, targetPort: 17000, nodePort: 30003}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: console, namespace: roc-events}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: console}}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  template:
+    metadata:
+      labels: {app: console}
+      annotations: {prometheus.io/scrape: "true", prometheus.io/port: "17000"}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: console
+          image: roc-events/console:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: ROC_JWT_SECRET, valueFrom: {secretKeyRef: {name: roc-env, key: ROC_JWT_SECRET}}}
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "console"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_CONSOLE_PASSWORD}}}
+            - {name: ROC_USERS, valueFrom: {secretKeyRef: {name: roc-env, key: ROC_USERS}}}
+            - {name: ROC_ENABLE_WEBRTC, value: "0"}
+            - {name: ROC_TRACE_FILE, value: ""}
+          ports: [{containerPort: 17000}]
+          startupProbe: {httpGet: {path: /healthz, port: 17000}, periodSeconds: 1, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /healthz, port: 17000}, periodSeconds: 2}
+          livenessProbe: {httpGet: {path: /healthz, port: 17000}, periodSeconds: 10, timeoutSeconds: 3}
+          # keep answering while the endpoint is being removed from the service
+          lifecycle: {preStop: {sleep: {seconds: 3}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 100m, memory: 96Mi}, limits: {cpu: "1", memory: 256Mi}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+# For the dead-letter tool: kubectl -n roc-events exec deploy/admin -- python -m roc.events.dlq list
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: admin, namespace: roc-events}
+spec:
+  selector: {matchLabels: {app: admin}}
+  template:
+    metadata: {labels: {app: admin}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: admin
+          image: roc-events/dispatch:local
+          imagePullPolicy: IfNotPresent
+          command: [python, -c, "import signal; signal.pause()"]
+          env:
+            - {name: ROC_NATS_URL, value: "nats://nats-core:4222"}
+            - {name: ROC_NATS_TELEMETRY_URL, value: "nats://nats-telemetry:4222"}
+            - {name: ROC_NATS_USER, value: "admin"}
+            - {name: ROC_NATS_PASSWORD, valueFrom: {secretKeyRef: {name: roc-env, key: NATS_ADMIN_PASSWORD}}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

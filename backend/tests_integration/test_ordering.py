@@ -34,7 +34,8 @@ async def test_dead_lettered_event_blocks_one_robot_and_replay_restores_order(wo
     async with world.service("alerts") as a, world.connect("alerts") as db:
         await db.execute("ALTER TABLE robot_timeline ADD CONSTRAINT injected CHECK (mission_id <> 'm-poison')")
         await send_mission(world.admin, mission_event("r1", 1))
-        await send_mission(world.admin, mission_event("r1", 2, "COMPLETED", mission="m-poison"))
+        poison = mission_event("r1", 2, "COMPLETED", mission="m-poison")
+        await send_mission(world.admin, poison, msg_id=poison.id)  # as the relay does; still in the broker's window
         for n in (3, 4, 5):
             await send_mission(world.admin, mission_event("r1", n, mission=f"m-{n}"))
         for n in range(1, 6):
