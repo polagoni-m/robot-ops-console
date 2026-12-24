@@ -1,6 +1,6 @@
 {
  "setup": {
-  "commit": "6d166e6",
+  "commit": "769d965",
   "uncommitted_changes": false,
   "containers_run_this_code": true,
   "vehicles": 20,
@@ -9,7 +9,7 @@
   "cpus_per_container": 1
  },
  "setup_of_replaced": {
-  "commit": "4006faf",
+  "commit": "b7f9fca",
   "uncommitted_changes": false,
   "containers_run_this_code": true,
   "vehicles": 20,

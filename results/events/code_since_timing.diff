@@ -1,0 +1,142 @@
+Service code between the timed commit 769d965 and the final one d5983ef (git diff 769d965 d5983ef -- backend/roc deploy)
+
+diff --git a/backend/roc/auth.py b/backend/roc/auth.py
+index 3d29ce6..93412f0 100644
+--- a/backend/roc/auth.py
++++ b/backend/roc/auth.py
+@@ -66,7 +66,9 @@ class TokenService:
+ 
+     def decode(self, token: str, typ: str = "access") -> dict:
+         try:
+-            claims = jwt.decode(token, self.secret, algorithms=[_ALG])
++            # The signature already says who issued the token. Checking that "iat" is not in the future would refuse a
++            # fresh token whenever the wall clock is stepped back between issuing and using it.
++            claims = jwt.decode(token, self.secret, algorithms=[_ALG], options={"verify_iat": False})
+         except jwt.PyJWTError as e:
+             raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"invalid token: {e}") from e
+         if claims.get("typ") != typ:
+diff --git a/backend/roc/events/alerts.py b/backend/roc/events/alerts.py
+index b34f603..b8eb084 100755
+--- a/backend/roc/events/alerts.py
++++ b/backend/roc/events/alerts.py
+@@ -20,7 +20,7 @@ from . import outbox, telemetry, topology
+ from .config import EventSettings
+ from .envelope import AlertChanged, Event, Ident
+ from .sequencing import Sequencer
+-from .stateful import Runtime, add_ordering_routes, answer_503_when_database_is_down
++from .stateful import Runtime, add_ordering_routes, answer_503_when_a_retry_helps
+ from .web import create_service, serve
+ 
+ log = logging.getLogger("roc.events.alerts")
+@@ -204,7 +204,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
+     app = create_service("alerts", settings, metrics, startup, shutdown, rt.checks)
+     app.state.runtime = rt
+     add_ordering_routes(app, rt)
+-    answer_503_when_database_is_down(app)
++    answer_503_when_a_retry_helps(app)
+ 
+     @app.get("/v1/robots")
+     async def robots(
+diff --git a/backend/roc/events/db.py b/backend/roc/events/db.py
+index 2fecd84..3e78b90 100755
+--- a/backend/roc/events/db.py
++++ b/backend/roc/events/db.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import asyncio
++import hashlib
+ import logging
+ 
+ import asyncpg
+@@ -92,7 +93,14 @@ async def open_pool(dsn: str, schema_sql: str, attempts: int = 60, **kw) -> asyn
+             await asyncio.sleep(0.5)
+     async with pool.acquire() as conn, conn.transaction():
+         await conn.execute("SELECT pg_advisory_xact_lock(7201)")  # replicas starting together take turns
+-        await conn.execute(MESSAGING_SQL + schema_sql)
++        # Skipped when nothing is new. CREATE INDEX IF NOT EXISTS locks its table against writers even if the index is
++        # there, and in one transaction with the others that can deadlock with requests on the running replicas.
++        sql = MESSAGING_SQL + schema_sql
++        digest = hashlib.sha256(sql.encode()).hexdigest()
++        await conn.execute("CREATE TABLE IF NOT EXISTS schema_applied (digest text PRIMARY KEY)")
++        if not await conn.fetchval("SELECT true FROM schema_applied WHERE digest = $1", digest):
++            await conn.execute(sql)
++            await conn.execute("INSERT INTO schema_applied VALUES ($1)", digest)
+     return pool
+ 
+ 
+diff --git a/backend/roc/events/dispatch.py b/backend/roc/events/dispatch.py
+index 1b86f53..34d0a72 100755
+--- a/backend/roc/events/dispatch.py
++++ b/backend/roc/events/dispatch.py
+@@ -19,7 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+ from ..auth import User, current_user, require_operator
+ from . import outbox, telemetry, topology
+ from .config import EventSettings
+-from .db import CONTENTION
+ from .envelope import (
+     PHASE_STEP,
+     TERMINAL,
+@@ -30,7 +29,7 @@ from .envelope import (
+     PermanentError,
+ )
+ from .sequencing import Sequencer
+-from .stateful import Runtime, add_ordering_routes, answer_503_when_database_is_down
++from .stateful import Runtime, add_ordering_routes, answer_503_when_a_retry_helps
+ from .web import create_service, serve
+ 
+ log = logging.getLogger("roc.events.dispatch")
+@@ -265,7 +264,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
+     app = create_service("dispatch", settings, metrics, startup, shutdown, rt.checks)
+     app.state.runtime = rt
+     add_ordering_routes(app, rt)
+-    answer_503_when_database_is_down(app)
++    answer_503_when_a_retry_helps(app)
+ 
+     def reply(resp: Response, m: asyncpg.Record) -> dict:
+         resp.headers["ETag"] = f'"{m["version"]}"'
+@@ -376,8 +375,6 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
+             if e.constraint_name == "one_active_mission_per_robot":
+                 raise HTTPException(409, "robot already has an active mission") from None
+             raise
+-        except CONTENTION:
+-            raise HTTPException(503, "try again", {"Retry-After": "1"}) from None
+         rt.relay.wake()
+         return m
+ 
+diff --git a/backend/roc/events/stateful.py b/backend/roc/events/stateful.py
+index 6347036..08a9123 100755
+--- a/backend/roc/events/stateful.py
++++ b/backend/roc/events/stateful.py
+@@ -14,7 +14,7 @@ from . import outbox, telemetry
+ from .broker import Brokers, cancel_all
+ from .config import EventSettings
+ from .consumer import Consumer, prune_inbox
+-from .db import UNAVAILABLE, open_pool, ping
++from .db import CONTENTION, UNAVAILABLE, open_pool, ping
+ from .sequencing import Sequencer
+ from .topology import CONSUMERS, STREAMS
+ 
+@@ -89,7 +89,7 @@ class Runtime:
+             await asyncio.sleep(PRUNE_EVERY_S)
+ 
+ 
+-def answer_503_when_database_is_down(app: FastAPI) -> None:
++def answer_503_when_a_retry_helps(app: FastAPI) -> None:
+     """The outcome is unknown (the connection may have died during the commit), so ask for a retry. That is
+     safe: creating is keyed by Idempotency-Key and every other change by the version it was based on."""
+ 
+@@ -100,6 +100,13 @@ def answer_503_when_database_is_down(app: FastAPI) -> None:
+     for cls in UNAVAILABLE:
+         app.add_exception_handler(cls, handler)
+ 
++    async def lost_race(_req, exc: Exception):
++        log.warning("a request lost against another transaction (%s)", type(exc).__name__)
++        return JSONResponse({"detail": "try again"}, 503, {"Retry-After": "1"})
++
++    for cls in CONTENTION:
++        app.add_exception_handler(cls, lost_race)
++
+ 
+ def add_ordering_routes(app: FastAPI, rt: Runtime) -> None:
+     """Operator view of keys waiting on a missing event, and the explicit way past a gap."""

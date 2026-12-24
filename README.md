@@ -67,13 +67,13 @@ E-stop handling: e-stop needs no confirmation. It goes into the robot's priority
 
 ## Event services
 
-Telemetry ingest, mission dispatch and alerting run as separate containers that share no database. They talk through NATS JetStream, and the console follows the resulting events. In every failure run, each accepted event had its database effect once and in order per robot.
+Telemetry ingest, mission dispatch and alerting run as separate containers that share no database. They talk through NATS JetStream, and the console follows the resulting events. In every failure trial, each accepted event had its database effect once and in order per robot.
 
-- **Failure-tested:** <!--v:chaos.all_trials--><!--/v--> trials of <!--v:chaos.scenarios--><!--/v--> kinds of fault (SIGKILL of every service, broker and database, partitions, delay and loss, duplicated and shuffled streams, a poison event, a slow consumer) over <!--v:chaos.all_events--><!--/v--> events. Compared with an independent record: <!--v:chaos.lost--><!--/v--> lost, <!--v:chaos.duplicates--><!--/v--> duplicate effects, <!--v:chaos.order--><!--/v--> out of order.
-- **Measured to saturation:** <!--v:load.telemetry_rate--><!--/v--> readings/s sustained at <!--v:load.telemetry_p50--><!--/v--> median and <!--v:load.telemetry_p99--><!--/v--> p99 end to end; <!--v:load.missions_rate--><!--/v--> mission events/s at <!--v:load.missions_p50--><!--/v--> and <!--v:load.missions_p99--><!--/v--> through two broker writes, each flushed to disk (`sync_interval: always`), and two database commits.
+- **Failure-tested:** <!--v:chaos.all_trials-->95<!--/v--> trials of <!--v:chaos.scenarios-->16<!--/v--> kinds of fault (SIGKILL of every service, broker and database, partitions, delay and loss, duplicated and shuffled streams, a poison event, a slow consumer) over <!--v:chaos.all_events-->249,731<!--/v--> events. Compared with an independent record: <!--v:chaos.lost-->0<!--/v--> lost, <!--v:chaos.duplicates-->0<!--/v--> duplicate effects, <!--v:chaos.order-->0<!--/v--> out of order.
+- **Measured to saturation:** <!--v:load.telemetry_rate-->1,250<!--/v--> readings/s sustained at <!--v:load.telemetry_p50-->28 ms<!--/v--> median and <!--v:load.telemetry_p99-->157 ms<!--/v--> p99 end to end; <!--v:load.missions_rate-->75<!--/v--> mission events/s at <!--v:load.missions_p50-->31 ms<!--/v--> and <!--v:load.missions_p99-->62 ms<!--/v--> through two broker writes, each flushed to disk (`sync_interval: always`), and two database commits.
 - **How:** transactional outbox, idempotent consumers, per-robot sequencing with hold-back, retries with backoff, dead letters with replay, optimistic concurrency with `If-Match`, back-pressure from the broker to the HTTP client, one OpenTelemetry trace across all services.
-- **Tests that are tested:** <!--v:tests.integration--><!--/v--> integration tests against real NATS and PostgreSQL, and <!--v:mutations.caught--><!--/v--> of <!--v:mutations.total--><!--/v--> deliberate code mutations caught.
-- **Kubernetes:** the same images ran on a local kind cluster through a rolling restart, pod kills and broker kills under load.
+- **Tests that are tested:** <!--v:tests.integration-->44<!--/v--> integration tests against real NATS and PostgreSQL, and <!--v:mutations.caught-->27<!--/v--> of <!--v:mutations.total-->27<!--/v--> deliberate code mutations caught.
+- **Kubernetes:** the same images ran on a local kind cluster through rolling restarts, pod kills and broker kills under load, with the same result.
 
 ```bash
 scripts/events/gen_env.sh
@@ -164,10 +164,10 @@ More screenshots: `docs/img/fleet.png`, `docs/img/map_offline.png`, `docs/img/vi
 | Suite | Count | Where |
 |---|---|---|
 | pytest (auth, command validation, confirmation tokens, e-stop priority, gRPC round trip + trace propagation, bridge reconnect and ack-timeout handling, WebSocket incl. token expiry, metrics, diagnostics zip, sim model, WebRTC stamp codec) | 45 | `backend/tests`, log in `results/ci_local.log` |
-| Vitest (percentiles, ring buffer, timestamp decoder, KITTI parser, box geometry, colormap, telemetry history, health, missions) | <!--v:tests.vitest--><!--/v--> | `web/src/lib/*.test.ts` |
-| pytest, event services: contract tests for every event schema, ingest, configuration, console view | <!--v:tests.events_unit--><!--/v--> | `backend/tests/test_events_*.py`, log in `results/events/ci_local.log` |
-| pytest, event services against real NATS and PostgreSQL | <!--v:tests.integration--><!--/v--> | `backend/tests_integration` |
-| Playwright, Missions page against the event services | <!--v:tests.events_e2e--><!--/v--> | `web/e2e/events` |
+| Vitest (percentiles, ring buffer, timestamp decoder, KITTI parser, box geometry, colormap, telemetry history, health, missions) | <!--v:tests.vitest-->19<!--/v--> | `web/src/lib/*.test.ts` |
+| pytest, event services: contract tests for every event schema, ingest, configuration, console view | <!--v:tests.events_unit-->67<!--/v--> | `backend/tests/test_events_*.py`, log in `results/events/ci_local.log` |
+| pytest, event services against real NATS and PostgreSQL | <!--v:tests.integration-->44<!--/v--> | `backend/tests_integration` |
+| Playwright, Missions page against the event services | <!--v:tests.events_e2e-->3<!--/v--> | `web/e2e/events` |
 | Playwright e2e, Chromium (login → live telemetry → confirmed command → ack; cancel dialog; e-stop path; viewer role; point cloud renders; offline map; fleet + diagnostics download; WebRTC) | 8 | `web/e2e/console.spec.ts` |
 | GoogleTest (KITTI loader, box geometry, camera math) | 14 | `viewer-qt/tests`, `results/qt_viewer_gtest.txt` |
 

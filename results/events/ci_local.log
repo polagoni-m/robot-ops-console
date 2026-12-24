@@ -1,4 +1,4 @@
-ci_local 2026-12-24T17:44:06-05:00 git a1b3440
+ci_local 2026-12-24T17:44:06-05:00 git 4a77449
 === proto: bash scripts/gen_proto.sh
 generated: backend/roc/v1/robot_pb2_grpc.py backend/roc/v1/robot_pb2.py 
 --- PASS proto

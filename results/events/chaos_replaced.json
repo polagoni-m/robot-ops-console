@@ -1,7 +1,7 @@
 {
  "why": "recovery time was measured wrongly in these scenarios; loss, duplicates and order were not affected",
  "setup": {
-  "commit": "6d166e6",
+  "commit": "769d965",
   "uncommitted_changes": false,
   "containers_run_this_code": true,
   "vehicles": 20,
