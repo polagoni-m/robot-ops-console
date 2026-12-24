@@ -12,6 +12,7 @@ A teleoperation and mission-control console for **simulated robots**. It has a b
   2. a **pure-Python simulated fleet** of N robots used for observability and load tests.
 - **Web UI** (React, TypeScript, Vite): TanStack Query for REST state and a WebSocket hook for telemetry. It has live uPlot charts and a three.js KITTI point-cloud viewer with 3D boxes. The Leaflet map has an offline tile fallback. A command panel shows a confirmation dialog and the measured round-trip latency. There is also a fleet health table with diagnostics download, and a WebRTC video page that measures its own latency.
 - **Observability**: Prometheus scrapes per-robot heartbeat age, battery, uptime, mission time and interventions, and derives MTBI from them. Alert rules cover heartbeat loss, low battery and e-stop. Alertmanager delivers to a webhook, and a provisioned Grafana dashboard shows the fleet.
+- **Event services** (Python, NATS JetStream, PostgreSQL, Docker Compose, Kubernetes): telemetry ingest, mission dispatch and alerts as separate services with their own databases, connected by versioned events. See [below](#event-services).
 - **Desktop viewer** (C++17, Qt, OpenGL 3.3 core): renders a KITTI scan with a custom GLSL shader (turbo colormap by height or intensity, round points, adjustable size). It draws 3D boxes as line primitives and has an orbit camera. A headless benchmark mode writes fps to `results/`, and GoogleTest covers the loader, box geometry and camera math.
 
 All robots in this project are simulated. Every number below comes from a file in [`results/`](results/).
@@ -64,6 +65,24 @@ The full path is `roc-web: ui.confirm_command` → `roc-api: POST /api/commands/
 
 E-stop handling: e-stop needs no confirmation. It goes into the robot's priority queue at priority 0, and every queued normal command is failed with "pre-empted by e-stop" (`backend/tests/test_estop.py`). Once e-stopped, the robot rejects everything except `reset`.
 
+## Event services
+
+Telemetry ingest, mission dispatch and alerting run as separate containers that share no database. They talk through NATS JetStream, and the console follows the resulting events. In every failure run, each accepted event had its database effect once and in order per robot.
+
+- **Failure-tested:** <!--v:chaos.all_trials--><!--/v--> trials of <!--v:chaos.scenarios--><!--/v--> kinds of fault (SIGKILL of every service, broker and database, partitions, delay and loss, duplicated and shuffled streams, a poison event, a slow consumer) over <!--v:chaos.all_events--><!--/v--> events. Compared with an independent record: <!--v:chaos.lost--><!--/v--> lost, <!--v:chaos.duplicates--><!--/v--> duplicate effects, <!--v:chaos.order--><!--/v--> out of order.
+- **Measured to saturation:** <!--v:load.telemetry_rate--><!--/v--> readings/s sustained at <!--v:load.telemetry_p50--><!--/v--> median and <!--v:load.telemetry_p99--><!--/v--> p99 end to end; <!--v:load.missions_rate--><!--/v--> mission events/s at <!--v:load.missions_p50--><!--/v--> and <!--v:load.missions_p99--><!--/v--> through two broker writes, each flushed to disk (`sync_interval: always`), and two database commits.
+- **How:** transactional outbox, idempotent consumers, per-robot sequencing with hold-back, retries with backoff, dead letters with replay, optimistic concurrency with `If-Match`, back-pressure from the broker to the HTTP client, one OpenTelemetry trace across all services.
+- **Tests that are tested:** <!--v:tests.integration--><!--/v--> integration tests against real NATS and PostgreSQL, and <!--v:mutations.caught--><!--/v--> of <!--v:mutations.total--><!--/v--> deliberate code mutations caught.
+- **Kubernetes:** the same images ran on a local kind cluster through a rolling restart, pod kills and broker kills under load.
+
+```bash
+scripts/events/gen_env.sh
+docker compose -f deploy/events/compose.yaml up -d --build --wait
+scripts/events/smoke.sh        # settings, a checked clean run, a short failure run
+```
+
+Durations and latencies here are measured with the host's raw hardware clock (`CLOCK_MONOTONIC_RAW`). Design, guarantees and their limits, all result tables and a debugging write-up: [docs/EVENT_SERVICES.md](docs/EVENT_SERVICES.md).
+
 ## Quick start (local processes, no Docker)
 
 Requirements: Python 3.10+, Node 22, and for the ROS path, ROS 2 Jazzy. Ports: API 17000, gRPC 17051, web 17173, Prometheus 17090, Alertmanager 17093, Grafana 17300.
@@ -96,7 +115,7 @@ python scripts/bench_fleet_scale.py         # needs: scripts/stack.sh up --fleet
 (cd web && npx playwright test --project=bench)   # UI latency, point-cloud fps, WebRTC latency, screenshots
 ```
 
-Container and Kubernetes manifests are in `deploy/`: `compose.yaml`, `docker/*.Dockerfile` and `k8s/roc.yaml` for a reduced kind deployment. They were **not run** on the build machine; see Limitations.
+Container and Kubernetes manifests for the console with its simulated fleet are in `deploy/`: `compose.yaml`, `docker/*.Dockerfile` and `k8s/roc.yaml` for a reduced kind deployment. Those were **not run** on the build machine; see Limitations. The event services have their own Compose file and manifests, which were.
 
 ## Results
 
@@ -145,11 +164,14 @@ More screenshots: `docs/img/fleet.png`, `docs/img/map_offline.png`, `docs/img/vi
 | Suite | Count | Where |
 |---|---|---|
 | pytest (auth, command validation, confirmation tokens, e-stop priority, gRPC round trip + trace propagation, bridge reconnect and ack-timeout handling, WebSocket incl. token expiry, metrics, diagnostics zip, sim model, WebRTC stamp codec) | 45 | `backend/tests`, log in `results/ci_local.log` |
-| Vitest (percentiles, ring buffer, timestamp decoder, KITTI parser, box geometry, colormap, telemetry history, health) | 16 | `web/src/lib/*.test.ts` |
+| Vitest (percentiles, ring buffer, timestamp decoder, KITTI parser, box geometry, colormap, telemetry history, health, missions) | <!--v:tests.vitest--><!--/v--> | `web/src/lib/*.test.ts` |
+| pytest, event services: contract tests for every event schema, ingest, configuration, console view | <!--v:tests.events_unit--><!--/v--> | `backend/tests/test_events_*.py`, log in `results/events/ci_local.log` |
+| pytest, event services against real NATS and PostgreSQL | <!--v:tests.integration--><!--/v--> | `backend/tests_integration` |
+| Playwright, Missions page against the event services | <!--v:tests.events_e2e--><!--/v--> | `web/e2e/events` |
 | Playwright e2e, Chromium (login → live telemetry → confirmed command → ack; cancel dialog; e-stop path; viewer role; point cloud renders; offline map; fleet + diagnostics download; WebRTC) | 8 | `web/e2e/console.spec.ts` |
 | GoogleTest (KITTI loader, box geometry, camera math) | 14 | `viewer-qt/tests`, `results/qt_viewer_gtest.txt` |
 
-Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc --noEmit`. `.github/workflows/ci.yml` defines the CI, which was **run only locally** through `scripts/ci_local.sh` (`results/ci_local.log`), never on GitHub.
+Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc --noEmit`. `.github/workflows/ci.yml` defines the CI, which was **run only locally** through `scripts/ci_local.sh` (`results/ci_local.log`; with the event services `results/events/ci_local.log`), never on GitHub.
 
 ## Details
 
@@ -163,7 +185,7 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 ## Limitations
 
 - **Simulated robots only.** That means kinematic point-mass drones, no attitude dynamics and no hardware. PX4 SITL and Gazebo were not used. The ROS 2 path is a small rclpy sim node.
-- **Docker Compose and kind were not run.** The build machine's Windows system drive was below the project's 25 GB free-space floor, so no container images were pulled or built. `deploy/compose.yaml` passes `docker compose config`; the Dockerfiles and `deploy/k8s/roc.yaml` are untested. There is no `kubectl get pods` output.
+- **Docker Compose and kind were not run for the console with its simulated fleet** (`deploy/compose.yaml`, `deploy/k8s/roc.yaml`); the event services were run in both. At the time the build machine's Windows system drive was below the project's 25 GB free-space floor, so no container images were pulled or built. `deploy/compose.yaml` passes `docker compose config`; the web Dockerfile and `deploy/k8s/roc.yaml` are untested. There is no `kubectl get pods` output.
 - **Monitoring ran as local processes.** Prometheus 2.45.3 and Alertmanager 0.26.0 are the Ubuntu 24.04 archive builds, extracted from their `.deb` files without installing. Grafana is the 11.6.0 OSS tarball. The Ubuntu Alertmanager build hard-codes `/usr/share/prometheus/...`, so `scripts/monitoring.sh` overlays the extracted files inside a private mount namespace (`sudo unshare -m`), and nothing on the host changes.
 - **The Qt viewer was built against Qt 5.15.13 (the system copy), not Qt 6.** The CMake project selects Qt 6 when it is present, and the source is written for both (`QOpenGLWidget` and `QOpenGLExtraFunctions`; the Qt 6 build adds the `OpenGL` and `OpenGLWidgets` modules). However, the Qt 6 build was **not compiled or tested** here, because installing Qt 6 would have broken the disk budget. The CI workflow's `viewer-qt` job installs `qt6-base-dev`, but it has never run.
 - **Loopback and netem only.** All latencies were measured on one host: over loopback, or with `tc netem` on a veth pair into a network namespace. There was no radio or WAN link.
@@ -174,10 +196,11 @@ Lint and type checks are `ruff check`, `ruff format --check`, `eslint` and `tsc 
 - **The KITTI sample is small:** 5 frames from one drive, with ground-truth tracklet boxes.
 - **Map tiles.** Tests and screenshots use the offline grid tile layer. OpenStreetMap tiles load only when the browser has network access, and the map falls back after 4 tile errors.
 - **Shared machine.** All measurements were taken on one busy laptop while other jobs were running (a Buildroot cross-compile, an ML training job, Zephyr tests). They are not isolated benchmarks.
-- **Tracing** goes to per-process JSONL files through a small custom exporter. An OTLP exporter is wired up through `ROC_OTLP_ENDPOINT`, but no collector was run.
+- **Tracing** goes to per-process JSONL files through a small custom exporter. An OTLP exporter is wired up through `ROC_OTLP_ENDPOINT`; it was run with Jaeger for the event services.
 
 ## Docs
 
+- [Event services](docs/EVENT_SERVICES.md): architecture, guarantees, failure experiments, throughput, debugging write-up.
 - [Design notes](docs/DESIGN_NOTES.md): pipeline, key equations, design choices and where each result comes from.
 
 ## License

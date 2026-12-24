@@ -2,7 +2,7 @@
 """Write every measured number in the documentation from results/events/*.json.
 
   scripts/events/report.py            update README.md and docs/EVENT_SERVICES.md
-  scripts/events/report.py --check    exit 1 if a document differs from the result files (runs in the tests)
+  scripts/events/report.py --check    exit 1 if a document differs from the result files (runs in CI)
 
 A document marks where a value goes: <!--v:NAME-->...<!--/v--> . NAME is a key of values() below.
 """
@@ -71,6 +71,10 @@ FAULT_NAMES = {
 }
 
 
+# the consumers never stop in these, so there is no moment of recovery
+KEPT_RUNNING = ("kill_console", "delay_loss_dispatch", "delay_loss_alerts", "slow_consumer")
+
+
 def last_sustained(steps: list[dict]) -> dict:
     """The highest rate before the first one that was not sustained in every repeat."""
     best = steps[0]
@@ -137,13 +141,21 @@ def values() -> dict[str, str]:
                 s["duplicate_effects"],
                 s["order_errors"],
                 sp(s["peak_backlog"]),
-                sp(s["recovery_s"]),
+                "kept running" if k in KEPT_RUNNING else sp(s["recovery_s"]),
                 sp(s["drain_s"]),
             ]
             for k, s in sc.items()
         ],
     )
     v["chaos.trials"] = str(len(trials))
+    first = [t for s in load("chaos_replaced.json")["scenarios"].values() for t in s["trials"]]
+    every = trials + first
+    assert all(t["ok"] for t in every), "the text says that every trial passed"
+    v["chaos.replaced"] = str(len(first))
+    v["chaos.all_trials"] = str(len(every))
+    v["chaos.all_events"] = num(sum(t["events_sent"] for t in every))
+    v["chaos.all_missions"] = num(sum(t["missions"] for t in every))
+    v["chaos.bound"] = f"{100 * (1 - 0.05 ** (1 / len(every))):.1f}%"  # no failure in n trials
     v["chaos.passed"] = str(sum(t["ok"] for t in trials))
     v["chaos.scenarios"] = str(len(sc))
     v["chaos.per_scenario"] = str(min(len(s["trials"]) for s in sc.values()))
@@ -154,7 +166,10 @@ def values() -> dict[str, str]:
     v["chaos.duplicates"] = str(sum(s["duplicate_effects"] for s in sc.values()))
     v["chaos.order"] = str(sum(s["order_errors"] for s in sc.values()))
     v["chaos.vehicles"] = str(chaos["setup"]["vehicles"])
-    worst = max(sc.items(), key=lambda x: (x[1]["recovery_s"] or {"max": 0})["max"])
+    worst = max(
+        ((k, s) for k, s in sc.items() if k not in KEPT_RUNNING),
+        key=lambda x: (x[1]["recovery_s"] or {"max": 0})["max"],
+    )
     v["chaos.worst_recovery"] = f"{num(worst[1]['recovery_s']['max'])} s ({FAULT_NAMES[worst[0]]})"
 
     ld = load("load.json")
@@ -187,6 +202,12 @@ def values() -> dict[str, str]:
         v[f"load.{name}_busiest"] = busiest(over)
         v[f"load.{name}_over"] = num(over["offered_per_s"])
         v[f"load.{name}_core_writes"] = num(over["containers"]["nats-core"]["disk_writes_per_s"]["median"])
+    top = te[-1]["containers"]
+    v["load.telemetry_serial"] = f"{top['alerts']['cpu_pct']['median'] + top['alerts-db']['cpu_pct']['median']:.0f}%"
+    full = [x for x in mi if x["sustained_runs"] == x["runs"] and x["offered_per_s"] >= 50]
+    ratio = [x["containers"]["nats-core"]["disk_writes_per_s"]["median"] / x["offered_per_s"] for x in full]
+    v["load.flush_ratio"] = f"{min(ratio):.1f} to {max(ratio):.1f}"
+    v["load.flush_peak"] = num(max(x["containers"]["nats-core"]["disk_writes_per_s"]["median"] for x in mi))
     v["load.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in te + mi))
     v["chaos.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in sc.values()))
     v["load.commit"] = su["commit"]
@@ -195,6 +216,21 @@ def values() -> dict[str, str]:
         f"{te[0]['runs']} repeats, broker sync core={su['broker_sync']['core']} telemetry={su['broker_sync']['telemetry']}, "
         f"load average before the run {su['load_avg_before']}"
     )
+    near = [
+        (s["offered_per_s"], i, x) for s in mi if 75 <= s["offered_per_s"] <= 200 for i, x in enumerate(s["raw"], 1)
+    ]
+    v["load.trials_table"] = table(
+        ["offered/s, trial", "committed/s", "sustained", "full path p99", "median disk flush", "core broker disk writes/s", "requests repeated"],
+        [
+            [f"{o:g}, #{i}", num(x["committed_per_s"]), "yes" if x["sustained"] else "no", f"{x['full_path']['p99_ms']:,.0f} ms",
+             f"{x['disk_flush']['p50_ms']} ms", num(x["containers"]["nats-core"]["disk_writes_per_s"]), x["retried_requests"]]
+            for o, i, x in near
+        ],
+    )  # fmt: skip
+    slow = [x["disk_flush"]["p50_ms"] for o, _, x in near if o == 100 and not x["sustained"]]
+    usual = [x["disk_flush"]["p50_ms"] for o, _, x in near if o <= 150 and x["sustained"]]
+    assert len(slow) == 1, "the text explains exactly one failed trial at 100/s"
+    v["load.slow_flush"], v["load.normal_flush"] = f"{slow[0]} ms", f"{min(usual)} to {max(usual)} ms"
     fast = load("load_core_1s.json")
     fm = fast["missions"]["steps"]
     b = last_sustained(fm)
@@ -279,6 +315,9 @@ def values() -> dict[str, str]:
         ],
     )
     v["kind.version"] = kd["kubernetes"]
+    v["kind.note"] = kd.get("note", "")
+    console_only = re.findall(r"(\d+) passed", (ROOT / "results/ci_local.log").read_text().split("=== pytest: ")[1])[0]
+    v["tests.events_unit"] = str(int(v["tests.backend"]) - int(console_only))
     return v
 
 
