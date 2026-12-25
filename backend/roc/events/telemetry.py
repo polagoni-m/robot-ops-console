@@ -94,6 +94,9 @@ class ServiceMetrics:
         self.blocked = Gauge(
             "roc_events_holdback_blocked_keys", "Keys waiting on a missing event for too long", ["scope"], registry=r
         )
+        self.released = Counter(
+            "roc_events_released_total", "Held events handled once the gap was filled", ["scope", "result"], registry=r
+        )
         self.skipped = Counter(
             "roc_events_gap_skips_total", "Sequence gaps given up on", ["scope", "actor"], registry=r
         )
@@ -101,6 +104,12 @@ class ServiceMetrics:
             "roc_events_rejected_total", "Requests refused by back-pressure", ["reason"], registry=r
         )
         self.inflight = Gauge("roc_events_inflight", "Events waiting for a broker acknowledgement", registry=r)
+        self.loop_up = Gauge(
+            "roc_events_loop_up", "1 while a background loop makes progress, 0 when it is dead", ["loop"], registry=r
+        )
+        self.loop_crashes = Counter(
+            "roc_events_loop_crashes_total", "Unexpected ends of a background loop", ["loop"], registry=r
+        )
         self.started = Gauge("roc_events_start_time_seconds", "Service start time", registry=r)
         self.started.set(time.time())
 

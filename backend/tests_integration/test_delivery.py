@@ -98,8 +98,8 @@ async def test_crash_before_commit_redelivers_and_crash_after_commit_does_not_re
 
 
 async def _abandon(self, timeout_s: float = 0):
-    for t in self._tasks:
-        t.cancel()
+    for x in self.loops:
+        await x.stop()
 
 
 async def test_failing_event_is_retried_with_backoff_then_dead_lettered_and_replayed(world):
@@ -170,24 +170,24 @@ async def test_late_replay_is_ignored_until_the_window_ends_and_refused_after_it
         await world.settled("dispatch-progress")
 
         await db.execute(
-            "UPDATE inbox SET received_at = received_at - interval '40 days' WHERE consumer = $1", spec.durable
+            "UPDATE inbox SET received_at = received_at - interval '44 days' WHERE consumer = $1", spec.durable
         )
-        assert await prune_inbox(db, spec) == 0, "40 days is inside the 45 day window"
-        ev.time -= 40 * day
+        assert await prune_inbox(db, spec) == 0, "44 days is inside the 47 day window"
+        ev.time -= 44 * day
         await send(world.admin, subj, ev)
         await world.settled("dispatch-progress")
         assert (await get_mission(d, m["mission_id"]))["version"] == 3
         assert await entries(world.admin.js, "DLQ") == []
 
         await db.execute(
-            "UPDATE inbox SET received_at = received_at - interval '6 days' WHERE consumer = $1", spec.durable
+            "UPDATE inbox SET received_at = received_at - interval '4 days' WHERE consumer = $1", spec.durable
         )
         assert await prune_inbox(db, spec) == 1
-        ev.time -= 6 * day
+        ev.time -= 4 * day
         await send(world.admin, subj, ev)
         await world.settled("dispatch-progress")
         (dead,) = await entries(world.admin.js, "DLQ")
-        assert dead["reason"] == "event is older than the dedupe window"
+        assert dead["reason"] == "event is too old to be handled"
         assert (await get_mission(d, m["mission_id"]))["version"] == 3
 
 
@@ -267,15 +267,34 @@ async def test_in_flight_limit(world):
         assert (await i.http.post("/v1/telemetry", json=body, headers=GW)).status_code == 202
 
 
-async def test_message_that_kills_the_process_hits_the_delivery_cap(world):
-    """No failure is ever recorded, so only the broker's delivery count can stop the loop."""
-    ev = telemetry_event("r1", 1)
-    await send(world.admin, topology.telemetry_subject("r1"), ev)
-    sub = await world.admin.js.pull_subscribe_bind("alerts-telemetry", stream="TELEMETRY")
-    for _ in range(3):
-        (m,) = await sub.fetch(1, timeout=5)
-        await m.nak()
-    async with world.service("alerts", delivery_cap=3):
-        await world.settled("alerts-telemetry")
-    (dead,) = await entries(world.admin.js, "DLQ_TELEMETRY")
-    assert dead["reason"] == "delivered more than 3 times"
+async def test_message_that_kills_the_process_is_dead_lettered_and_its_neighbours_are_not(world, monkeypatch):
+    """The process dies in the middle of the batch each time, so no failure is ever recorded. After `delivery_cap`
+    deliveries each event is handled alone, with the attempt written down first."""
+    spec = CONSUMERS["alerts-telemetry"]
+    info = await world.admin.js.consumer_info(spec.stream, spec.durable)
+    info.config.ack_wait = 1.0  # a dead consumer's messages come back after this
+    await world.admin.js.add_consumer(spec.stream, info.config)
+    bad, good = telemetry_event("bad", 1), telemetry_event("good", 1)
+    for ev in (bad, good):
+        await send(world.admin, topology.telemetry_subject(ev.data.robot_id), ev)
+    orig, lives = Consumer._apply, []
+
+    async def deadly(self, conn, it):
+        if it.event.id == bad.id:
+            died.set()
+            await asyncio.sleep(3600)
+        return await orig(self, conn, it)
+
+    monkeypatch.setattr(Consumer, "_apply", deadly)
+    with monkeypatch.context() as mp:
+        mp.setattr(Consumer, "stop", _abandon)
+        for _ in range(4):
+            died = asyncio.Event()
+            async with world.service("alerts", delivery_cap=2, max_attempts=2):
+                await asyncio.wait_for(died.wait(), 10)
+                lives.append(1)
+    async with world.service("alerts", delivery_cap=2, max_attempts=2) as a:
+        await world.settled(spec.durable)
+        (dead,) = await entries(world.admin.js, "DLQ_TELEMETRY")
+        assert (dead["event_id"], dead["reason"]) == (bad.id, "handling it did not finish 2 times")
+        assert (await robot_state(a, "good"))["readings"] == 1 and len(lives) == 4

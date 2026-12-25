@@ -30,6 +30,11 @@ class Broker:
     def connected(self) -> bool:
         return self.nc is not None and self.nc.is_connected
 
+    @property
+    def waiting(self) -> bool:
+        """Not connected and still trying. A closed client never tries again, so its loops count as dead."""
+        return not self.connected and not (self.nc is not None and self.nc.is_closed)
+
     async def connect(self, attempts: int = 60) -> None:
         async def on_error(e):
             log.warning("broker error: %s", type(e).__name__ + (f": {e}" if str(e) else ""))
@@ -113,11 +118,3 @@ class Brokers:
 
     def checks(self) -> dict[str, bool]:
         return {"broker_core": self.core.connected, "broker_telemetry": self.telemetry.connected}
-
-
-async def cancel_all(tasks: list[asyncio.Task]) -> None:
-    """Cancel and wait for the end. If the connection is closed while a cancelled fetch is still unwinding,
-    the client library reports ConnectionClosedError in place of the cancellation and the task lives on."""
-    for t in tasks:
-        t.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)

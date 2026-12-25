@@ -73,6 +73,9 @@ class TokenService:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"invalid token: {e}") from e
         if claims.get("typ") != typ:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong token type")
+        sub = claims.get("sub")
+        if not isinstance(sub, str) or not sub or not sub.isprintable():
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "token names no user")
         return claims
 
     # Confirmation tokens: short-lived, single-use, bound to user + command payload.
@@ -94,7 +97,7 @@ def authenticated(request: Request) -> User:
     if not auth.lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
     claims = tokens.decode(auth.split(" ", 1)[1])
-    return User(claims["sub"], claims["role"])
+    return User(claims["sub"], str(claims.get("role")))
 
 
 def require_role(*roles: str):

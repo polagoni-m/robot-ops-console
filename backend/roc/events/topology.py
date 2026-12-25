@@ -21,12 +21,23 @@ from dataclasses import dataclass
 from nats.js import api
 from nats.js.errors import NotFoundError
 
-from .config import DAY_S, DEFAULT_INBOX_S, MAX_READING_AGE_S, TELEMETRY_INBOX_S, EventSettings
+from .config import (
+    DAY_S,
+    DEFAULT_AGE_S,
+    DEFAULT_INBOX_S,
+    MAX_CLOCK_SKEW_S,
+    MAX_READING_AGE_S,
+    TELEMETRY_AGE_S,
+    TELEMETRY_INBOX_S,
+    WINDOW_MARGIN_S,
+    EventSettings,
+)
 
 log = logging.getLogger("roc.events.topology")
 
 MB = 1024 * 1024
 ACK_WAIT_S = 5.0
+DLQ_HEADERS = ("Dlq-Subject", "Dlq-Reason", "Dlq-Attempts", "Dlq-Consumer", "Dlq-Event-Id")
 
 
 @dataclass(frozen=True)
@@ -36,12 +47,15 @@ class Stream:
     retention: api.RetentionPolicy
     max_age_s: float
     max_bytes: int
-    inbox_s: float  # how long consumers of this stream remember event ids
+    inbox_s: float = 0  # how long consumers of this stream remember event ids
+    age_s: float = 0  # how old an event may be when it is handled
     dlq: str = ""
+    resend_s: float = 0  # how long a client can have the same event accepted again
     tier: str = "core"
     duplicate_window_s: float = 120.0
 
 
+RESEND_S = MAX_READING_AGE_S + MAX_CLOCK_SKEW_S
 INTEREST, LIMITS = api.RetentionPolicy.INTEREST, api.RetentionPolicy.LIMITS
 
 STREAMS = {
@@ -56,15 +70,27 @@ STREAMS = {
             DAY_S,
             256 * MB,
             TELEMETRY_INBOX_S,
+            TELEMETRY_AGE_S,
             "DLQ_TELEMETRY",
+            RESEND_S,
             tier="telemetry",
         ),
-        Stream("DLQ_TELEMETRY", ("dlq.TELEMETRY.>",), LIMITS, DAY_S, 64 * MB, 0, tier="telemetry"),
+        Stream("DLQ_TELEMETRY", ("dlq.TELEMETRY.>",), LIMITS, DAY_S, 64 * MB, tier="telemetry"),
         # Kept until max_age. The console rebuilds its view from missions and alerts.
-        Stream("PROGRESS", ("fleet.progress.v1.*",), LIMITS, DAY_S, 256 * MB, DEFAULT_INBOX_S, "DLQ"),
-        Stream("MISSIONS", ("fleet.mission.v1.>",), LIMITS, 7 * DAY_S, 512 * MB, DEFAULT_INBOX_S, "DLQ"),
-        Stream("ALERTS", ("fleet.alert.v1.*",), LIMITS, 7 * DAY_S, 128 * MB, DEFAULT_INBOX_S, "DLQ"),
-        Stream("DLQ", ("dlq.PROGRESS.>", "dlq.MISSIONS.>", "dlq.ALERTS.>"), LIMITS, 30 * DAY_S, 64 * MB, 0),
+        Stream(
+            "PROGRESS",
+            ("fleet.progress.v1.*",),
+            LIMITS,
+            DAY_S,
+            256 * MB,
+            DEFAULT_INBOX_S,
+            DEFAULT_AGE_S,
+            "DLQ",
+            RESEND_S,
+        ),
+        Stream("MISSIONS", ("fleet.mission.v1.>",), LIMITS, 7 * DAY_S, 512 * MB, DEFAULT_INBOX_S, DEFAULT_AGE_S, "DLQ"),
+        Stream("ALERTS", ("fleet.alert.v1.*",), LIMITS, 7 * DAY_S, 128 * MB, DEFAULT_INBOX_S, DEFAULT_AGE_S, "DLQ"),
+        Stream("DLQ", ("dlq.PROGRESS.>", "dlq.MISSIONS.>", "dlq.ALERTS.>"), LIMITS, 30 * DAY_S, 64 * MB),
     )
 }
 
@@ -89,15 +115,19 @@ CONSUMERS = {
 
 
 def check_dedupe_windows() -> None:
-    """Event ids must be remembered longer than any old copy of the event can take to come back."""
+    """Event ids must be remembered longer than any old copy of the event can take to come back.
+
+    Handled first at time 0. A client can have the event accepted again until `resend_s`, and that copy may be handled
+    until `age_s` later, by whatever way it comes: redelivery, dead-letter replay, or being dead-lettered again."""
     for s in STREAMS.values():
         if not s.dlq:
             continue
-        horizon = s.max_age_s + STREAMS[s.dlq].max_age_s
-        if s.inbox_s <= horizon:
-            raise ValueError(f"{s.name}: inbox window {s.inbox_s} s must exceed redelivery + replay {horizon} s")
-    if MAX_READING_AGE_S >= TELEMETRY_INBOX_S:
-        raise ValueError("ingest accepts readings older than the telemetry inbox window")
+        one_trip = s.max_age_s + STREAMS[s.dlq].max_age_s + s.max_age_s
+        if s.age_s < one_trip:
+            raise ValueError(f"{s.name}: age limit {s.age_s} s refuses a dead letter replayed in time ({one_trip} s)")
+        needed = s.resend_s + s.age_s + WINDOW_MARGIN_S
+        if s.inbox_s < needed:
+            raise ValueError(f"{s.name}: inbox window {s.inbox_s} s must cover resend + age + margin, {needed} s")
 
 
 def telemetry_subject(robot_id: str) -> str:

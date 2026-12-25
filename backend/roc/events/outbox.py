@@ -23,20 +23,22 @@ from . import telemetry
 from .broker import Broker, BrokerUnavailableError
 from .db import UNAVAILABLE
 from .envelope import Event
+from .supervise import Loop
 
 log = logging.getLogger("roc.events.outbox")
 
 RELAY_LOCK = 7202
 
 
-async def add(conn: asyncpg.Connection, subject: str, event: Event) -> None:
-    """Must run inside the caller's transaction."""
+async def add(conn: asyncpg.Connection, subject: str, event: Event, msg_id: str = "", headers=None) -> None:
+    """Must run inside the caller's transaction. `msg_id` is the event id unless given."""
     await conn.execute(
-        "INSERT INTO outbox (event_id, subject, payload, trace) VALUES ($1, $2, $3, $4)",
-        event.id,
+        "INSERT INTO outbox (event_id, subject, payload, trace, headers) VALUES ($1, $2, $3, $4, $5)",
+        msg_id or event.id,
         subject,
         event.encode().decode(),
         json.dumps(inject_dict()),
+        json.dumps(headers) if headers else None,
     )
 
 
@@ -48,16 +50,16 @@ class Relay:
         self.batch, self.poll_s = batch, poll_s
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
-        self._task: asyncio.Task | None = None
+        self.loop = Loop("outbox-relay", self._run, metrics)
         self.is_leader = False
         self.pending = 0
 
     def start(self) -> None:
-        self._task = asyncio.create_task(self._run(), name="outbox-relay")
+        self.loop.start()
 
     @property
     def healthy(self) -> bool:
-        return self._task is not None and not self._task.done()
+        return self.loop.alive
 
     def wake(self) -> None:
         self._wake.set()
@@ -66,11 +68,7 @@ class Relay:
         """Publish what is already committed, then stop."""
         self._stop.set()
         self._wake.set()
-        if self._task:
-            try:
-                await asyncio.wait_for(self._task, drain_s)
-            except asyncio.TimeoutError:
-                pass  # rows stay in the table and the next start publishes them
+        await self.loop.stop(drain_s)  # what is left stays in the table and the next start publishes it
 
     async def _run(self) -> None:
         while not self._stop.is_set():
@@ -88,8 +86,7 @@ class Relay:
                         await self._refresh_pending(conn)
             except UNAVAILABLE as e:
                 log.warning("outbox relay: database unavailable (%s)", type(e).__name__)
-            except Exception:
-                log.exception("outbox relay error")
+            self.loop.beat()
             if not self._stop.is_set():
                 await asyncio.sleep(self.poll_s)
 
@@ -107,7 +104,10 @@ class Relay:
                 log.warning("outbox relay: broker unavailable, retry in %.2f s (%s)", backoff, e)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 2.0)
+                if self.broker.connected or self.broker.waiting:
+                    self.loop.beat()
                 continue
+            self.loop.beat()
             if n == self.batch:
                 continue
             if self._stop.is_set():
@@ -134,7 +134,8 @@ class Relay:
         after one with a higher id, and a cursor would step over it.
         """
         rows = await conn.fetch(
-            "SELECT id, event_id, subject, payload, trace FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT $1",
+            "SELECT id, event_id, subject, payload, trace, headers FROM outbox WHERE published_at IS NULL "
+            "ORDER BY id LIMIT $1",
             self.batch,
         )
         if not rows:
@@ -155,7 +156,8 @@ class Relay:
     async def _publish(self, row) -> bool:
         trace = json.loads(row["trace"])
         with telemetry.span("outbox.publish", extract_ctx(trace), {"event.id": row["event_id"]}, kind="producer"):
-            return await self.broker.publish(row["subject"], row["payload"].encode(), msg_id=row["event_id"])
+            extra = {"extra": json.loads(row["headers"])} if row["headers"] else {}
+            return await self.broker.publish(row["subject"], row["payload"].encode(), msg_id=row["event_id"], **extra)
 
 
 async def prune(conn: asyncpg.Connection, older_than_s: float = 86_400) -> int:

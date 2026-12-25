@@ -7,6 +7,7 @@ import hashlib
 import logging
 
 import asyncpg
+from asyncpg.exceptions import _base
 
 log = logging.getLogger("roc.events.db")
 
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   created_at   timestamptz NOT NULL DEFAULT now(),
   published_at timestamptz
 );
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS headers jsonb;  -- extra message headers, for dead letters
 CREATE INDEX IF NOT EXISTS outbox_pending_idx ON outbox (id) WHERE published_at IS NULL;
 CREATE TABLE IF NOT EXISTS stream_position (
   scope    text NOT NULL,
@@ -67,14 +69,27 @@ CREATE TABLE IF NOT EXISTS gap_skips (
 );
 """
 
-# The database is unreachable or restarting: stop consuming and wait. Not the event's fault.
+
+class DatabaseGoneError(Exception):
+    """Something unexpected was raised and the connection turned out to be closed."""
+
+
+# asyncpg refuses a value before it is sent, a number out of range for example. It derives from InterfaceError, which
+# otherwise means trouble with the connection, so it has to be told apart first.
+InvalidValueError = _base.DataError
+
+# The database is unreachable, restarting or out of resources: stop consuming and wait. Not the event's fault.
 UNAVAILABLE = (
+    DatabaseGoneError,
     asyncpg.PostgresConnectionError,
     asyncpg.InterfaceError,
+    asyncpg.InternalClientError,  # a session cut in the middle of an exchange: "cannot switch to state ..."
     asyncpg.CannotConnectNowError,
     asyncpg.AdminShutdownError,
     asyncpg.CrashShutdownError,
-    asyncpg.TooManyConnectionsError,
+    asyncpg.InsufficientResourcesError,  # disk full, out of memory, too many connections
+    asyncpg.PostgresIOError,
+    asyncpg.ReadOnlySQLTransactionError,
     OSError,
     asyncio.TimeoutError,
 )

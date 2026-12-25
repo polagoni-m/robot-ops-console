@@ -9,7 +9,18 @@ import asyncpg
 import pytest
 
 from conftest import auth, until
-from helpers import GW, OP, get_mission, mission_event, new_mission, progress, reading, send
+from helpers import (
+    GW,
+    OP,
+    get_mission,
+    mission_event,
+    new_mission,
+    progress,
+    reading,
+    send,
+    send_mission,
+    telemetry_event,
+)
 from roc.events import dispatch, topology
 from roc.events.broker import Broker, BrokerUnavailableError
 from roc.events.db import open_pool
@@ -42,9 +53,23 @@ async def test_if_match_is_required_and_checked(world):
         assert (await post(d, path, {}, OP)).status_code == 428
         assert (await post(d, path, {}, {**OP, "If-Match": "abc"})).status_code == 400
         assert (await post(d, path, {}, {**OP, "If-Match": "7"})).status_code == 412
+        for odd in ("²", "١", "-1", "1 1", "9" * 12, ""):  # digits to isdigit(), but no number for int() or for SQL
+            r = await d.http.post(path, json={}, headers={**OP, "If-Match": odd.encode()})
+            assert r.status_code == 400, odd
+        assert (await d.http.post(path, json={}, headers={**OP, "If-Match": "²".encode("latin-1")})).status_code == 400
         r = await post(d, path, {"reason": "weather"}, {**OP, "If-Match": '"1"'})
         assert r.status_code == 200 and r.headers["etag"] == '"2"' and r.json()["reason"] == "weather"
         assert (await post(d, path, {}, {**OP, "If-Match": '"2"'})).status_code == 409  # already finished
+
+
+@pytest.mark.parametrize("reason", ["a\\u0000b", "\\ud800", "a\\nb", "", "x" * 201])
+async def test_text_the_database_cannot_store_is_refused(world, reason):
+    async with world.service("dispatch") as d:
+        m = await new_mission(d)
+        h = {**OP, "If-Match": "1", "content-type": "application/json"}
+        r = await d.http.post(f"/v1/missions/{m['mission_id']}/cancel", content=f'{{"reason": "{reason}"}}', headers=h)
+        assert r.status_code == 422
+        assert (await get_mission(d, m["mission_id"]))["version"] == 1
 
 
 async def test_one_active_mission_per_robot(world):
@@ -67,6 +92,17 @@ async def test_idempotency_key(world):
         assert await d.pool.fetchval("SELECT count(*) FROM outbox") == 1
         assert (await post(d, "/v1/missions", {**body, "priority": 1}, h)).status_code == 422
         assert (await post(d, "/v1/missions", body, OP)).status_code == 422  # header missing
+
+
+async def test_idempotency_keys_belong_to_their_user(world):
+    async with world.service("dispatch") as d:
+        key = {"Idempotency-Key": uuid.uuid4().hex}
+        body, users = {"pickup": "pit", "dropoff": "crusher"}, [{**auth(u), **key} for u in ("ann", "bob", "cy")]
+        first = [await post(d, "/v1/missions", body, h) for h in users]
+        again = [await post(d, "/v1/missions", body, h) for h in users]
+        assert [r.status_code for r in first + again] == [201] * 3 + [200] * 3
+        assert [r.json()["created_by"] for r in first] == ["ann", "bob", "cy"]
+        assert [r.json() for r in again] == [r.json() for r in first]
 
 
 async def test_replicas_starting_during_requests_do_not_break_them(world):
@@ -136,6 +172,19 @@ async def test_query_filters_and_pages(world):
         assert [x["mission_id"] for x in r["missions"]] == [m["mission_id"]]
         hist = (await d.http.get(f"/v1/missions/{m['mission_id']}/history", headers=VIEWER)).json()
         assert [(h["version"], h["state"], h["actor"]) for h in hist] == [(1, "CREATED", "op"), (2, "ASSIGNED", "op")]
+
+
+async def test_viewers_cannot_skip_gaps_or_acknowledge_alerts(world):
+    async with world.service("alerts") as a:
+        fault = telemetry_event("r1", 1, status="FAULT")
+        await send(world.admin, topology.telemetry_subject("r1"), fault)
+        await send_mission(world.admin, mission_event("r1", 2))
+        await world.settled("alerts-telemetry", "alerts-missions")
+        (alert,) = (await a.http.get("/v1/alerts", headers=VIEWER)).json()
+        for path in (f"/v1/alerts/{alert['id']}/ack", "/v1/admin/holdback/robot/r1/skip"):
+            assert (await a.http.post(path, headers=VIEWER)).status_code == 403
+        assert await a.pool.fetchval("SELECT count(*) FROM gap_skips") == 0
+        assert (await a.http.get("/v1/alerts", headers=VIEWER)).json()[0]["acked_by"] is None
 
 
 async def test_roles(world):

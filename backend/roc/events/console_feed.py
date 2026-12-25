@@ -16,9 +16,10 @@ from nats.js import api
 
 from ..tracing import extract_ctx
 from . import telemetry
-from .broker import Broker, cancel_all
+from .broker import Broker, BrokerUnavailableError
 from .config import EventSettings
 from .envelope import TERMINAL, Event, PermanentError, parse_event
+from .supervise import Loop
 
 log = logging.getLogger("roc.events.console")
 
@@ -26,7 +27,7 @@ MAX_FINISHED = 2000  # finished missions kept in memory
 
 
 class ConsoleFeed:
-    def __init__(self, settings: EventSettings, publish: Callable[[dict], None]):
+    def __init__(self, settings: EventSettings, publish: Callable[[dict], None], metrics=None):
         self.broker = Broker(settings, "console")
         self.publish = publish
         self.missions: dict[str, dict] = {}
@@ -34,18 +35,30 @@ class ConsoleFeed:
         self.applied = self.ignored = self.invalid = 0
         self.last_seq = {"MISSIONS": 0, "ALERTS": 0}
         self.caught_up = {"MISSIONS": False, "ALERTS": False}
-        self._tasks: list[asyncio.Task] = []
+        self._connecting = asyncio.Lock()
+        self._loop = {s: Loop(f"feed-{s.lower()}", lambda s=s: self._follow(s), metrics) for s in self.last_seq}
+
+    @property
+    def loops(self) -> list[Loop]:
+        return list(self._loop.values())
+
+    @property
+    def _tasks(self) -> list[asyncio.Task]:
+        return [x.task for x in self.loops if x.task]
 
     def start(self) -> None:
-        self._tasks = [asyncio.create_task(self._start())]
-
-    async def _start(self) -> None:
-        await self.broker.connect(attempts=1_000_000)
-        self._tasks += [asyncio.create_task(self._follow(s)) for s in self.last_seq]
+        for x in self.loops:
+            x.start()
 
     async def stop(self) -> None:
-        await cancel_all(self._tasks)
+        for x in self.loops:
+            await x.stop()
         await self.broker.close()
+
+    async def _connect(self) -> None:
+        async with self._connecting:
+            if self.broker.nc is None:
+                await self.broker.connect(attempts=1)
 
     @property
     def connected(self) -> bool:
@@ -84,21 +97,23 @@ class ConsoleFeed:
             del self.missions[k]
 
     async def _follow(self, stream: str) -> None:
-        """Keep following whatever happens: nobody awaits this task, so an exception that ended it would go
-        unseen and leave a view that looks current and never changes again."""
+        """Follow a stream across lost connections. The supervisor deals with anything unexpected."""
         while True:
             try:
+                await self._connect()
                 sub = await self._subscribe(stream)
                 await self._read(stream, sub)
-            except (nats.errors.Error, asyncio.TimeoutError, OSError) as e:
+            except (nats.errors.Error, BrokerUnavailableError, asyncio.TimeoutError, OSError) as e:
                 log.warning("feed interrupted (%s)", type(e).__name__, extra={"ctx": {"stream": stream}})
-            except Exception:
-                log.exception("feed error", extra={"ctx": {"stream": stream}})
-            self.caught_up[stream] = False
+                if self.broker.waiting:
+                    self._loop[stream].beat()  # waiting for the broker is what it should do now
+            finally:
+                self.caught_up[stream] = False
             await asyncio.sleep(0.25)
 
     async def _read(self, stream: str, sub) -> None:
         while True:
+            self._loop[stream].beat()
             try:
                 msgs = await sub.fetch(1, timeout=1.0)
             except nats.js.errors.FetchDisconnectedError:

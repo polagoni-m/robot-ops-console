@@ -190,7 +190,17 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     settings = settings or EventSettings()
     metrics = telemetry.ServiceMetrics("alerts")
     rt = Runtime("alerts", settings, metrics, SCHEMA_SQL)
-    robot_order = Sequencer("robot", on_mission, on_late_mission, metrics, settings.gap_blocked_s, settings.gap_skip_s)
+    robot_order = Sequencer(
+        "robot",
+        on_mission,
+        on_late_mission,
+        metrics,
+        "alerts-missions",
+        lambda ev: topology.mission_subject(ev.data.robot_id),
+        settings.gap_blocked_s,
+        settings.gap_skip_s,
+        settings.max_attempts,
+    )
 
     async def handle_mission(conn, ev):
         return await robot_order.accept(conn, ev.data.robot_id, ev.data.robot_seq, ev)
@@ -201,7 +211,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     async def shutdown(_app):
         await rt.stop()
 
-    app = create_service("alerts", settings, metrics, startup, shutdown, rt.checks)
+    app = create_service("alerts", settings, metrics, startup, shutdown, rt.checks, lambda: rt.loops)
     app.state.runtime = rt
     add_ordering_routes(app, rt)
     answer_503_when_a_retry_helps(app)

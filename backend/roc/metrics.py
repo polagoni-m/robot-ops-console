@@ -54,6 +54,16 @@ class Metrics:
             buckets=(0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5),
             registry=self.registry,
         )
+        # background loops of the event feed, same names as in the event services
+        self.loop_up = Gauge(
+            "roc_events_loop_up",
+            "1 while a background loop makes progress, 0 when it is dead",
+            ["loop"],
+            registry=self.registry,
+        )
+        self.loop_crashes = Counter(
+            "roc_events_loop_crashes_total", "Unexpected ends of a background loop", ["loop"], registry=self.registry
+        )
         self.ws_clients = Gauge("roc_ws_clients", "Open telemetry WebSockets", registry=self.registry)
 
     def render(self) -> bytes:

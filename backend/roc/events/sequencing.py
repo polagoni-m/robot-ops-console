@@ -4,8 +4,12 @@ Every ordered event carries (key, seq), with seq counting 1, 2, 3... for that ke
 seq = last + 1 and nothing else:
 
   seq == last + 1   apply, then apply any held successors
-  seq >  last + 1   an earlier event is missing: store this one in `holdback` and acknowledge it
+  seq >  last + 1   an earlier event is missing: store this one in `holdback` and acknowledge it. The caller has
+                    checked by then that the event may touch this key at all
   seq <= last       the gap was skipped earlier and the event turned up after all: `apply_late`
+
+One position holds one event. A second event for it is dead-lettered, never dropped, and so is a held event that turns
+out to be impossible or keeps failing; its place then counts as missing.
 
 What happens when the missing event is in the dead-letter stream:
   * only that key waits; every other key carries on;
@@ -21,18 +25,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 
 import asyncpg
 
 from ..tracing import extract_ctx, inject_dict
-from . import telemetry
-from .db import CONTENTION, UNAVAILABLE
-from .envelope import Event, parse_event
+from . import outbox, telemetry
+from .db import CONTENTION, UNAVAILABLE, InvalidValueError
+from .envelope import Event, PermanentError, parse_event
+from .topology import CONSUMERS, DLQ_HEADERS
 
 log = logging.getLogger("roc.events.sequencing")
 
-Apply = Callable[[asyncpg.Connection, Event], Awaitable[None]]
+Apply = Callable[[asyncpg.Connection, Event], Awaitable[str | None]]  # how it was handled, "applied" when None
 
 
 class Sequencer:
@@ -42,11 +48,18 @@ class Sequencer:
         apply: Apply,
         apply_late: Apply,
         metrics: telemetry.ServiceMetrics,
+        durable: str,
+        subject: Callable[[Event], str],
         blocked_s: float = 10.0,
         skip_s: float = 900.0,
+        max_attempts: int = 5,
     ):
+        """`durable` is the consumer whose events these are, `subject` gives the subject an event came from: what a
+        dead letter needs for a replay."""
         self.scope, self.apply, self.apply_late = scope, apply, apply_late
         self.metrics, self.blocked_s, self.skip_s = metrics, blocked_s, skip_s
+        self.durable, self.subject, self.max_attempts = durable, subject, max_attempts
+        self.on_round: Callable[[], None] = lambda: None
 
     async def _lock(self, conn: asyncpg.Connection, key: str) -> int:
         await conn.execute(
@@ -70,46 +83,56 @@ class Sequencer:
             await self.apply_late(conn, event)
             return "late"
         if seq > last + 1:
-            await conn.execute(
+            stored = await conn.fetchval(
                 "INSERT INTO holdback (scope, key, seq, payload, trace) VALUES ($1, $2, $3, $4, $5) "
-                "ON CONFLICT DO NOTHING",
+                "ON CONFLICT DO NOTHING RETURNING true",
                 self.scope,
                 key,
                 seq,
                 event.encode().decode(),
                 json.dumps(inject_dict()),
             )
+            if not stored:
+                raise PermanentError(f"another event is already held at position {seq} of {self.scope} {key}")
             return "held"
-        await self.apply(conn, event)
+        result = await self.apply(conn, event)
         await self._advance(conn, key, seq)
         await self._drain(conn, key, seq)
-        return "applied"
+        return result or "applied"
 
     async def _drain(self, conn: asyncpg.Connection, key: str, last: int) -> int:
         """Apply held events that are next in line. One that fails stays held for the sweeper to retry, so
         its failure is never blamed on the event that filled the gap."""
         while True:
             row = await conn.fetchrow(
-                "SELECT payload, trace FROM holdback WHERE scope = $1 AND key = $2 AND seq = $3",
+                "SELECT seq, payload, trace, attempts FROM holdback WHERE scope = $1 AND key = $2 AND seq <= $3 "
+                "ORDER BY seq LIMIT 1",
                 self.scope,
                 key,
                 last + 1,
             )
             if row is None:
                 return last
+            if row["seq"] <= last:  # it was waiting to be retried when another event filled its position
+                await self._dead_letter(conn, key, row, "another event took its position")
+                continue
             try:
                 async with conn.transaction():  # savepoint
                     event = parse_event(row["payload"])
                     ctx = extract_ctx(json.loads(row["trace"]))
                     with telemetry.span("sequencer.release", ctx, {"event.id": event.id, "key": key}):
-                        await self.apply(conn, event)
-                    await conn.execute(
-                        "DELETE FROM holdback WHERE scope = $1 AND key = $2 AND seq = $3", self.scope, key, last + 1
-                    )
+                        result = await self.apply(conn, event)
+                    await self._forget(conn, key, row["seq"])
                     await self._advance(conn, key, last + 1)
-            except (*UNAVAILABLE, *CONTENTION):
-                raise
+                self.metrics.released.labels(self.scope, result or "applied").inc()
             except Exception as e:
+                hopeless = isinstance(e, (PermanentError, InvalidValueError))
+                if conn.is_closed() or (isinstance(e, (*UNAVAILABLE, *CONTENTION)) and not hopeless):
+                    raise
+                error = f"{type(e).__name__}: {e}"[:300]
+                if hopeless or row["attempts"] + 1 >= self.max_attempts:
+                    await self._dead_letter(conn, key, row, error)
+                    return last
                 log.exception("held event failed", extra={"ctx": {"scope": self.scope, "key": key, "seq": last + 1}})
                 await conn.execute(
                     "UPDATE holdback SET attempts = attempts + 1, error = $4, "
@@ -118,10 +141,35 @@ class Sequencer:
                     self.scope,
                     key,
                     last + 1,
-                    f"{type(e).__name__}: {e}"[:500],
+                    error,
                 )
                 return last
             last += 1
+
+    async def _forget(self, conn: asyncpg.Connection, key: str, seq: int) -> None:
+        await conn.execute("DELETE FROM holdback WHERE scope = $1 AND key = $2 AND seq = $3", self.scope, key, seq)
+
+    async def _dead_letter(self, conn: asyncpg.Connection, key: str, row, reason: str) -> None:
+        """Move a held event to the dead-letter stream, through the outbox so that both happen or neither. Its inbox row
+        goes as well: a replay is a new attempt."""
+        event = parse_event(row["payload"])
+        attempts = row["attempts"] + 1
+        spec = CONSUMERS[self.durable]
+        values = (self.subject(event), reason, str(attempts), self.durable, event.id)
+        await self._forget(conn, key, row["seq"])
+        await conn.execute("DELETE FROM inbox WHERE consumer = $1 AND event_id = $2", self.durable, event.id)
+        await outbox.add(
+            conn,
+            f"dlq.{spec.stream}.{self.durable}",
+            event,
+            msg_id=f"dlq-{self.durable}-{uuid.uuid4().hex}",
+            headers={k: v.replace("\r", " ").replace("\n", " ") for k, v in zip(DLQ_HEADERS, values, strict=True)},
+        )
+        self.metrics.consumed.labels(self.durable, "dead_lettered").inc()
+        log.error(
+            "held event dead-lettered",
+            extra={"ctx": {"scope": self.scope, "key": key, "seq": row["seq"], "event_id": event.id, "reason": reason}},
+        )
 
     async def skip_gap(self, conn: asyncpg.Connection, key: str, actor: str) -> tuple[int, int] | None:
         """Give up on the missing events before the first held one. Returns the skipped range."""
@@ -197,6 +245,5 @@ class Sequencer:
                 await self.sweep(pool)
             except (*UNAVAILABLE, *CONTENTION) as e:
                 log.warning("hold-back sweep postponed (%s)", type(e).__name__)
-            except Exception:
-                log.exception("hold-back sweep failed")
+            self.on_round()
             await asyncio.sleep(period_s)

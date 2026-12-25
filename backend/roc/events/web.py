@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from ..auth import TokenService
 from ..tracing import setup_tracing, shutdown_tracing
 from . import telemetry
 from .config import EventSettings
+from .supervise import Loop, Watchdog, dead
 
 log = logging.getLogger("roc.events.http")
 
@@ -70,7 +72,7 @@ class HttpMiddleware:
 
         try:
             length = Headers(scope=scope).get("content-length", "0")
-            if not length.isdigit() or int(length) > MAX_BODY:
+            if not re.fullmatch(r"[0-9]{1,18}", length) or int(length) > MAX_BODY:
                 await JSONResponse({"detail": "body too large"}, 413)(scope, receive, tagged_send)
                 return
             await self.app(scope, limited_receive, tagged_send)
@@ -87,6 +89,7 @@ def create_service(
     startup: Callable[[FastAPI], Awaitable[None]],
     shutdown: Callable[[FastAPI], Awaitable[None]],
     checks: Callable[[FastAPI], Awaitable[dict[str, bool]]],
+    loops: Callable[[], list[Loop]] = list,
 ) -> FastAPI:
     settings.require_secret()
     setup_tracing(f"roc-{name}", settings.trace_file)
@@ -112,6 +115,7 @@ def create_service(
     )
     app.state.settings = settings
     app.state.metrics = metrics
+    app.state.loops = loops
     app.state.tokens = TokenService(settings)
     app.add_middleware(HttpMiddleware, metrics=metrics)
 
@@ -124,8 +128,10 @@ def create_service(
 
     @app.get("/healthz", tags=["ops"])
     async def healthz():
-        """Liveness: the event loop answers. A broken dependency must not get the process restarted."""
-        return {"ok": True, "service": name}
+        """Liveness: the event loop answers and every background loop makes progress. Waiting for a dependency counts
+        as progress, so a broken one does not get the process restarted."""
+        stuck = dead(loops())
+        return JSONResponse({"ok": not stuck, "service": name, "dead_loops": stuck}, 503 if stuck else 200)
 
     @app.get("/readyz", tags=["ops"])
     async def readyz():
@@ -145,6 +151,7 @@ def serve(app: FastAPI, name: str, settings: EventSettings) -> None:
     import uvicorn
 
     telemetry.setup_logging(f"roc-{name}", settings.log_level)
+    Watchdog(app.state.loops).start()  # an unhealthy container is not restarted by Docker, one that exits is
     uvicorn.run(
         app,
         host="0.0.0.0",

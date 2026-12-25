@@ -10,7 +10,7 @@ import pytest
 from conftest import until
 from helpers import OP, get_mission, new_mission, timeline
 from roc.events import dispatch, telemetry
-from roc.events.outbox import Relay
+from roc.events.outbox import Relay, prune
 
 
 async def stream_events(world, stream="MISSIONS") -> list[tuple[str, str]]:
@@ -48,6 +48,19 @@ async def test_events_committed_while_the_broker_is_away_are_published_later(wor
         assert (await get_mission(d, m["mission_id"]))["state"] == "ASSIGNED", "the API keeps working"
     async with world.service("dispatch"):
         await until(lambda: stream_events(world), lambda e: len(e) == 2)
+
+
+async def test_pruning_leaves_unpublished_rows_alone(world):
+    async with world.service("dispatch") as d:
+        await d.rt.relay.stop()
+        await new_mission(d, "r1")
+        await d.pool.execute("UPDATE outbox SET created_at = now() - interval '90 days'")
+        assert await prune(d.pool) == 0
+        await d.pool.execute("UPDATE outbox SET published_at = now() - interval '2 days' WHERE id = 1")
+        await d.pool.execute("UPDATE outbox SET published_at = now() - interval '2 hours' WHERE id = 2")
+        await new_mission(d)
+        assert await prune(d.pool) == 1
+        assert [r["id"] for r in await d.pool.fetch("SELECT id FROM outbox ORDER BY id")] == [2, 3]
 
 
 class DiesBeforeMarking(Relay):

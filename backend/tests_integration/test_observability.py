@@ -37,7 +37,7 @@ async def test_one_trace_from_a_telemetry_request_to_the_console(world):
             got = [s for s in spans.get_finished_spans() if format(s.context.trace_id, "032x") == tid]
         finally:
             await feed.stop()
-            assert all(t.done() for t in feed._tasks)
+            assert all(x.task.done() for x in feed.loops)
     names = [s.name for s in got]
     for expected in (
         "POST /v1/telemetry",

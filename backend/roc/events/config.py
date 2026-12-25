@@ -8,16 +8,21 @@ from dataclasses import dataclass, field
 DEV_SECRETS = {"", "dev-only-change-me", "change-me"}
 MIN_SECRET_LEN = 32
 
-# How long a consumer remembers an event id (its inbox rows). It has to outlive every way an old copy can
-# come back: broker redelivery (stream max age) followed by a dead-letter replay (dead-letter max age).
-# topology.check_dedupe_windows() enforces the inequality at start-up and in the tests.
 DAY_S = 86_400
-TELEMETRY_INBOX_S = 3 * DAY_S
-DEFAULT_INBOX_S = 45 * DAY_S
 
-# A reading older than this is refused at ingest, so a client cannot resend one after its id was forgotten.
+# Ingest refuses a report whose own time stamp is older than this, which ends the time a client can resend it.
 MAX_READING_AGE_S = 1 * DAY_S
 MAX_CLOCK_SKEW_S = 300
+
+# Two limits per stream, checked against each other and against the stream ages by topology.check_dedupe_windows():
+#   age    an event is handled up to this long after ingest or the outbox wrote it, and dead-lettered unhandled after
+#          that. This is what bounds repeated replays: a copy can go through stream and dead-letter stream any number of
+#          times, its envelope time stays the same.
+#   inbox  how long its id is remembered, counted from the first handling. It covers `age` plus the time in which a
+#          client can have the same event accepted again, with a new envelope time.
+TELEMETRY_AGE_S, TELEMETRY_INBOX_S = 3 * DAY_S, 5 * DAY_S
+DEFAULT_AGE_S, DEFAULT_INBOX_S = 45 * DAY_S, 47 * DAY_S
+WINDOW_MARGIN_S = 3600  # clocks of two machines, pruning interval
 
 
 class ConfigError(RuntimeError):
@@ -49,7 +54,7 @@ class EventSettings:
     max_attempts: int = _env("ROC_MAX_ATTEMPTS", "5")
     backoff_base_s: float = _env("ROC_BACKOFF_BASE_S", "0.2")
     backoff_max_s: float = _env("ROC_BACKOFF_MAX_S", "10")
-    delivery_cap: int = _env("ROC_DELIVERY_CAP", "50")
+    delivery_cap: int = _env("ROC_DELIVERY_CAP", "10")
     gap_blocked_s: float = _env("ROC_GAP_BLOCKED_S", "10")
     gap_skip_s: float = _env("ROC_GAP_SKIP_S", "900")
     # outbox

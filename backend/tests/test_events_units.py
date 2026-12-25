@@ -6,7 +6,9 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import replace
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,7 +16,7 @@ from conftest import login
 from roc.auth import TokenService, User, UserStore
 from roc.events import ingest, telemetry, topology
 from roc.events.broker import Broker, BrokerUnavailableError
-from roc.events.config import ConfigError, EventSettings
+from roc.events.config import MAX_CLOCK_SKEW_S, MAX_READING_AGE_S, ConfigError, EventSettings
 from roc.events.console_feed import ConsoleFeed
 from roc.events.envelope import AlertChanged, Event, MissionChanged
 
@@ -132,17 +134,31 @@ def test_metrics_and_health_need_no_token(ing):
     assert "roc_events_inflight" in ing.get("/metrics").text
 
 
-def test_dedupe_windows_outlive_redelivery_plus_replay(monkeypatch):
+@pytest.mark.parametrize("stream", [s.name for s in topology.STREAMS.values() if s.dlq])
+@pytest.mark.parametrize("window", ["inbox_s", "age_s"])
+def test_start_up_refuses_a_dedupe_window_that_is_too_short(monkeypatch, stream, window):
+    """The longest way back is computed here from the raw settings: sent again until the stamp is too old, then the
+    full stay in the stream, in the dead-letter stream, and in the stream again."""
     topology.check_dedupe_windows()
-    for name, s in topology.STREAMS.items():
-        if s.dlq:
-            assert s.inbox_s > s.max_age_s + topology.STREAMS[s.dlq].max_age_s, name
-    from dataclasses import replace
-
-    bad = replace(topology.STREAMS["MISSIONS"], inbox_s=30 * 86_400)
-    monkeypatch.setitem(topology.STREAMS, "MISSIONS", bad)
-    with pytest.raises(ValueError, match="MISSIONS"):
+    s = topology.STREAMS[stream]
+    resend = MAX_READING_AGE_S + MAX_CLOCK_SKEW_S if stream in ("TELEMETRY", "PROGRESS") else 0
+    way_back = resend + s.max_age_s + topology.STREAMS[s.dlq].max_age_s + s.max_age_s
+    assert s.inbox_s > way_back and s.inbox_s >= resend + s.age_s + 3600
+    short = {"inbox_s": resend + s.age_s, "age_s": way_back - resend - 1}[window]
+    monkeypatch.setitem(topology.STREAMS, stream, replace(s, **{window: short}))
+    with pytest.raises(ValueError, match=stream):
         topology.check_dedupe_windows()
+
+
+@pytest.mark.parametrize(
+    "change", [{"sub": None}, {"sub": ""}, {"sub": 7}, {"sub": "a\x00b"}, {"role": None}, {"role": 5}]
+)
+def test_signed_token_without_a_usable_user_or_role(ing, ev_settings, change):
+    claims = jwt.decode(TokenService(ev_settings).issue(User("gw", "gateway")), SECRET, algorithms=["HS256"])
+    claims = {k: v for k, v in {**claims, **change}.items() if v is not None}
+    h = {"authorization": f"Bearer {jwt.encode(claims, SECRET, algorithm='HS256')}"}
+    code = ing.post("/v1/telemetry", json={"readings": [reading()]}, headers=h).status_code
+    assert code == (401 if "sub" in change else 403)
 
 
 def test_machine_roles_cannot_use_the_console(client, settings):

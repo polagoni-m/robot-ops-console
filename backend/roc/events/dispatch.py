@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import uuid
 from typing import Annotated
 
@@ -84,6 +85,7 @@ ALLOWED: dict[str, frozenset[str]] = {
 }
 
 Site = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9 _.-]{1,64}$")]
+Text = Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f\x7f]{1,200}$")]  # PostgreSQL cannot store NUL
 IdemKey = Annotated[str, Header(alias="Idempotency-Key", pattern=r"^[A-Za-z0-9_-]{8,64}$")]
 IfMatch = Annotated[str | None, Header(alias="If-Match", max_length=16)]
 
@@ -102,7 +104,7 @@ class AssignIn(BaseModel):
 
 class CancelIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reason: str = Field(default="cancelled by operator", min_length=1, max_length=200)
+    reason: Text = "cancelled by operator"
 
 
 class VersionConflictError(Exception):
@@ -192,16 +194,23 @@ async def transition(
     return m
 
 
+async def mission_of(conn: asyncpg.Connection, mission_id: str, robot_id: str) -> asyncpg.Record:
+    """The mission, if this robot may report on it. A mission is assigned once and never to a second robot (ALLOWED),
+    so an answer given before an event is held is still right when the event is released."""
+    m = await conn.fetchrow("SELECT state, version, robot_id FROM missions WHERE id = $1", mission_id)
+    if m is None:
+        raise PermanentError(f"unknown mission {mission_id}")
+    if m["robot_id"] != robot_id:
+        raise PermanentError("mission is not assigned to the reporting robot")
+    return m
+
+
 async def transition_from_event(
     conn: asyncpg.Connection, mission_id: str, new_state: str, actor: str, robot_id: str, reason: str | None = None
 ) -> str:
     """Apply a change asked for by an event. Events carry no version, so re-read and retry on a conflict."""
     for _ in range(10):
-        m = await conn.fetchrow("SELECT state, version, robot_id FROM missions WHERE id = $1", mission_id)
-        if m is None:
-            raise PermanentError(f"unknown mission {mission_id}")
-        if m["robot_id"] != robot_id:
-            raise PermanentError("mission is not assigned to the reporting robot")
+        m = await mission_of(conn, mission_id, robot_id)
         if new_state not in ALLOWED[m["state"]]:
             log.info(
                 "event ignored",
@@ -216,9 +225,9 @@ async def transition_from_event(
     raise asyncpg.SerializationError("mission changed too often")
 
 
-async def on_progress(conn: asyncpg.Connection, ev: Event) -> None:
+async def on_progress(conn: asyncpg.Connection, ev: Event) -> str:
     p = ev.data
-    await transition_from_event(conn, p.mission_id, p.phase, f"robot:{p.robot_id}", p.robot_id)
+    return await transition_from_event(conn, p.mission_id, p.phase, f"robot:{p.robot_id}", p.robot_id)
 
 
 async def on_late_progress(_conn: asyncpg.Connection, ev: Event) -> None:
@@ -238,7 +247,7 @@ def parse_if_match(value: str | None) -> int:
     if value is None:
         raise HTTPException(428, "If-Match with the mission version is required")
     v = value.strip().strip('"')
-    if not v.isdigit():
+    if not re.fullmatch(r"[0-9]{1,9}", v):  # not isdigit(), which accepts characters that int() refuses
         raise HTTPException(400, "If-Match must be a version number")
     return int(v)
 
@@ -248,10 +257,21 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     metrics = telemetry.ServiceMetrics("dispatch")
     rt = Runtime("dispatch", settings, metrics, SCHEMA_SQL)
     progress_order = Sequencer(
-        "progress", on_progress, on_late_progress, metrics, settings.gap_blocked_s, settings.gap_skip_s
+        "progress",
+        on_progress,
+        on_late_progress,
+        metrics,
+        "dispatch-progress",
+        lambda ev: topology.progress_subject(ev.data.robot_id),
+        settings.gap_blocked_s,
+        settings.gap_skip_s,
+        settings.max_attempts,
     )
 
     async def handle_progress(conn, ev):
+        # Before anything is held under the mission's key: an event of the wrong robot would take the place of the
+        # right one, and one for an unknown mission would wait for ever.
+        await mission_of(conn, ev.data.mission_id, ev.data.robot_id)
         # key: the mission. Phases are numbered 1..3, so a robot needs no counter of its own.
         return await progress_order.accept(conn, ev.data.mission_id, PHASE_STEP[ev.data.phase], ev)
 
@@ -261,7 +281,7 @@ def create_app(settings: EventSettings | None = None) -> FastAPI:
     async def shutdown(_app):
         await rt.stop()
 
-    app = create_service("dispatch", settings, metrics, startup, shutdown, rt.checks)
+    app = create_service("dispatch", settings, metrics, startup, shutdown, rt.checks, lambda: rt.loops)
     app.state.runtime = rt
     add_ordering_routes(app, rt)
     answer_503_when_a_retry_helps(app)

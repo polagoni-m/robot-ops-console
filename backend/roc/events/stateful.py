@@ -11,11 +11,12 @@ from fastapi.responses import JSONResponse
 
 from ..auth import User, require_operator
 from . import outbox, telemetry
-from .broker import Brokers, cancel_all
+from .broker import Brokers
 from .config import EventSettings
 from .consumer import Consumer, prune_inbox
 from .db import CONTENTION, UNAVAILABLE, open_pool, ping
 from .sequencing import Sequencer
+from .supervise import STALL_S, Loop
 from .topology import CONSUMERS, STREAMS
 
 log = logging.getLogger("roc.events.service")
@@ -34,7 +35,7 @@ class Runtime:
         self.consumers: list[Consumer] = []
         self.tiers: tuple[str, ...] = ("core",)
         self.sequencers: list[Sequencer] = []
-        self._tasks: list[asyncio.Task] = []
+        self._own: list[Loop] = []
 
     async def start(self, handlers: dict[str, object], sequencers: list[Sequencer]) -> None:
         s = self.settings
@@ -51,13 +52,25 @@ class Runtime:
             c = Consumer(spec, broker, self.pool, handler, self.metrics, s, self.relay.wake)
             c.start()
             self.consumers.append(c)
-        self._tasks = [asyncio.create_task(q.run_sweeper(self.pool)) for q in sequencers]
-        self._tasks.append(asyncio.create_task(self._prune_loop()))
+        for q in sequencers:
+            loop = Loop(f"gap-sweeper-{q.scope}", lambda q=q: q.run_sweeper(self.pool), self.metrics)
+            q.on_round = loop.beat
+            self._own.append(loop.start())
+        self._prune = Loop("retention", self._prune_loop, self.metrics, stall_s=PRUNE_EVERY_S + STALL_S)
+        self._own.append(self._prune.start())
+
+    @property
+    def loops(self) -> list[Loop]:
+        """Every background loop of the service. Empty until start-up is complete."""
+        if not self._own:
+            return []
+        return [*(x for c in self.consumers for x in c.loops), self.relay.loop, *self._own]
 
     async def stop(self) -> None:
         """Consumers first, so the events they commit can still go out through the relay."""
         await asyncio.gather(*(c.stop() for c in self.consumers))
-        await cancel_all(self._tasks)
+        for x in self._own:
+            await x.stop()
         if self.relay:
             await self.relay.stop()
         await self.brokers.close()
@@ -82,11 +95,13 @@ class Runtime:
                     await outbox.prune(conn)
                     for c in self.consumers:
                         await prune_inbox(conn, c.spec)
-            except UNAVAILABLE:
-                pass
-            except Exception:
-                log.exception("prune failed")
-            await asyncio.sleep(PRUNE_EVERY_S)
+                self._prune.beat()
+                wait = PRUNE_EVERY_S
+            except UNAVAILABLE as e:
+                log.warning("pruning postponed (%s)", type(e).__name__)
+                self._prune.beat()
+                wait = 30
+            await asyncio.sleep(wait)
 
 
 def answer_503_when_a_retry_helps(app: FastAPI) -> None:

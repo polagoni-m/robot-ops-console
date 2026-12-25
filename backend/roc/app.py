@@ -96,7 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for q in list(hub.listeners):
                 q.put_nowait(ev)
 
-        feed = ConsoleFeed(EventSettings(), broadcast)
+        feed = ConsoleFeed(EventSettings(), broadcast, metrics)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -139,9 +139,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def me(user: User = Depends(current_user)):
         return {"username": user.username, "role": user.role}
 
+    app.state.loops = lambda: feed.loops if feed else []
+
     @app.get("/healthz")
     def healthz():
-        return {"ok": True, "robots": len(hub.robots), **version_info()}
+        stuck = [x.name for x in app.state.loops() if not x.alive]
+        body = {
+            "ok": not stuck,
+            "robots": len(hub.robots),
+            **version_info(),
+            **({"dead_loops": stuck} if stuck else {}),
+        }
+        return JSONResponse(body, 503 if stuck else 200)
 
     # ---------------------------------------------------------------- fleet
     @app.get("/api/robots")
@@ -392,7 +401,12 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.http_port, log_level="warning")
+    app = create_app(settings)
+    if settings.nats_url:
+        from .events.supervise import Watchdog
+
+        Watchdog(app.state.loops).start()
+    uvicorn.run(app, host="0.0.0.0", port=settings.http_port, log_level="warning")
 
 
 if __name__ == "__main__":
