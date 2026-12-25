@@ -1,0 +1,455 @@
+{
+ "setup": {
+  "commit": "fdcb464",
+  "uncommitted_changes": false,
+  "containers_run_this_code": true,
+  "host_cpus": 12,
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "load_avg_before": 0.52,
+  "cpu_limit_per_container": 1.0,
+  "seconds_per_step": 15,
+  "robots": 100,
+  "readings_per_request": 10,
+  "broker_sync": {
+   "core": "always",
+   "telemetry": "1s"
+  },
+  "session": {
+   "sessions": 1,
+   "interrupted": []
+  }
+ },
+ "telemetry": {
+  "steps": [
+   {
+    "offered_per_s": 1250.0,
+    "sustained_runs": 3,
+    "runs": 3,
+    "committed_per_s": {
+     "median": 1243.9,
+     "min": 1233.5,
+     "max": 1247.3
+    },
+    "end_to_end": {
+     "p50_ms": {
+      "median": 57.4,
+      "min": 45.7,
+      "max": 98.4
+     },
+     "p99_ms": {
+      "median": 287.8,
+      "min": 228.5,
+      "max": 351.7
+     }
+    },
+    "http": {
+     "p50_ms": {
+      "median": 4.8,
+      "min": 4.8,
+      "max": 4.9
+     },
+     "p99_ms": {
+      "median": 45.4,
+      "min": 31.9,
+      "max": 46.3
+     }
+    },
+    "repeated_requests": {
+     "median": 0,
+     "min": 0,
+     "max": 0
+    },
+    "disk_flush_max_ms": {
+     "median": 174.3,
+     "min": 13.7,
+     "max": 229.4
+    },
+    "containers": {
+     "ingest": {
+      "cpu_pct": {
+       "median": 39.4,
+       "min": 38.5,
+       "max": 39.6
+      },
+      "throttled_pct": {
+       "median": 4.9,
+       "min": 3.0,
+       "max": 5.0
+      },
+      "disk_writes_per_s": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      }
+     },
+     "dispatch": {
+      "cpu_pct": {
+       "median": 4.9,
+       "min": 3.8,
+       "max": 5.8
+      },
+      "throttled_pct": {
+       "median": 0.2,
+       "min": 0.1,
+       "max": 0.3
+      },
+      "disk_writes_per_s": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      }
+     },
+     "alerts": {
+      "cpu_pct": {
+       "median": 56.4,
+       "min": 54.5,
+       "max": 57.4
+      },
+      "throttled_pct": {
+       "median": 4.0,
+       "min": 3.9,
+       "max": 5.4
+      },
+      "disk_writes_per_s": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      }
+     },
+     "console": {
+      "cpu_pct": {
+       "median": 2.2,
+       "min": 1.6,
+       "max": 2.4
+      },
+      "throttled_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      },
+      "disk_writes_per_s": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      }
+     },
+     "nats-core": {
+      "cpu_pct": {
+       "median": 2.3,
+       "min": 2.2,
+       "max": 2.4
+      },
+      "throttled_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      },
+      "disk_writes_per_s": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      }
+     },
+     "nats-telemetry": {
+      "cpu_pct": {
+       "median": 12.4,
+       "min": 12.2,
+       "max": 12.7
+      },
+      "throttled_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      },
+      "disk_writes_per_s": {
+       "median": 11.2,
+       "min": 10.9,
+       "max": 11.2
+      }
+     },
+     "dispatch-db": {
+      "cpu_pct": {
+       "median": 2.2,
+       "min": 2.1,
+       "max": 2.3
+      },
+      "throttled_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      },
+      "disk_writes_per_s": {
+       "median": 0.3,
+       "min": 0.0,
+       "max": 0.4
+      }
+     },
+     "alerts-db": {
+      "cpu_pct": {
+       "median": 40.5,
+       "min": 40.1,
+       "max": 40.5
+      },
+      "throttled_pct": {
+       "median": 0.0,
+       "min": 0.0,
+       "max": 0.0
+      },
+      "disk_writes_per_s": {
+       "median": 75.1,
+       "min": 67.4,
+       "max": 82.8
+      }
+     }
+    },
+    "raw": [
+     {
+      "offered_per_s": 1250.0,
+      "seconds": 15,
+      "requests": 1875,
+      "refused_requests": 0,
+      "accepted": 18750,
+      "effects": 18750,
+      "committed_per_s": 1247.3,
+      "sustained": true,
+      "end_to_end": {
+       "n": 18750,
+       "p50_ms": 57.4,
+       "p99_ms": 351.7,
+       "max_ms": 383.7
+      },
+      "http": {
+       "n": 1875,
+       "p50_ms": 4.9,
+       "p99_ms": 31.9,
+       "max_ms": 59.6
+      },
+      "drain_s": 0.59,
+      "send_lateness_p99_ms": 1.9,
+      "containers": {
+       "ingest": {
+        "cpu_pct": 38.5,
+        "throttled_pct": 3.0,
+        "disk_writes_per_s": 0.0
+       },
+       "dispatch": {
+        "cpu_pct": 3.8,
+        "throttled_pct": 0.2,
+        "disk_writes_per_s": 0.0
+       },
+       "alerts": {
+        "cpu_pct": 56.4,
+        "throttled_pct": 3.9,
+        "disk_writes_per_s": 0.0
+       },
+       "console": {
+        "cpu_pct": 2.2,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-core": {
+        "cpu_pct": 2.3,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-telemetry": {
+        "cpu_pct": 12.4,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 11.2
+       },
+       "dispatch-db": {
+        "cpu_pct": 2.1,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.3
+       },
+       "alerts-db": {
+        "cpu_pct": 40.5,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 75.1
+       }
+      },
+      "other_load": {
+       "other_cpu_pct": 0.1,
+       "steal_pct": 0.0,
+       "top": {},
+       "disturbed": false
+      },
+      "wall_clock_steps_ms": [
+       2971
+      ],
+      "disk_flush": {
+       "n": 142,
+       "p50_ms": 1.4,
+       "p99_ms": 5.3,
+       "max_ms": 174.3,
+       "over_100ms": 1
+      }
+     },
+     {
+      "offered_per_s": 1250.0,
+      "seconds": 15,
+      "requests": 1875,
+      "refused_requests": 0,
+      "accepted": 18750,
+      "effects": 18750,
+      "committed_per_s": 1243.9,
+      "sustained": true,
+      "end_to_end": {
+       "n": 18750,
+       "p50_ms": 98.4,
+       "p99_ms": 287.8,
+       "max_ms": 319.8
+      },
+      "http": {
+       "n": 1875,
+       "p50_ms": 4.8,
+       "p99_ms": 45.4,
+       "max_ms": 63.5
+      },
+      "drain_s": 0.59,
+      "send_lateness_p99_ms": 1.9,
+      "containers": {
+       "ingest": {
+        "cpu_pct": 39.6,
+        "throttled_pct": 5.0,
+        "disk_writes_per_s": 0.0
+       },
+       "dispatch": {
+        "cpu_pct": 4.9,
+        "throttled_pct": 0.1,
+        "disk_writes_per_s": 0.0
+       },
+       "alerts": {
+        "cpu_pct": 54.5,
+        "throttled_pct": 4.0,
+        "disk_writes_per_s": 0.0
+       },
+       "console": {
+        "cpu_pct": 2.4,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-core": {
+        "cpu_pct": 2.4,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-telemetry": {
+        "cpu_pct": 12.2,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 10.9
+       },
+       "dispatch-db": {
+        "cpu_pct": 2.3,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "alerts-db": {
+        "cpu_pct": 40.1,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 67.4
+       }
+      },
+      "other_load": {
+       "other_cpu_pct": 0.0,
+       "steal_pct": 0.0,
+       "top": {},
+       "disturbed": false
+      },
+      "wall_clock_steps_ms": [],
+      "disk_flush": {
+       "n": 140,
+       "p50_ms": 1.4,
+       "p99_ms": 135.7,
+       "max_ms": 229.4,
+       "over_100ms": 2
+      }
+     },
+     {
+      "offered_per_s": 1250.0,
+      "seconds": 15,
+      "requests": 1875,
+      "refused_requests": 0,
+      "accepted": 18750,
+      "effects": 18750,
+      "committed_per_s": 1233.5,
+      "sustained": true,
+      "end_to_end": {
+       "n": 18750,
+       "p50_ms": 45.7,
+       "p99_ms": 228.5,
+       "max_ms": 260.3
+      },
+      "http": {
+       "n": 1875,
+       "p50_ms": 4.8,
+       "p99_ms": 46.3,
+       "max_ms": 64.7
+      },
+      "drain_s": 0.58,
+      "send_lateness_p99_ms": 1.9,
+      "containers": {
+       "ingest": {
+        "cpu_pct": 39.4,
+        "throttled_pct": 4.9,
+        "disk_writes_per_s": 0.0
+       },
+       "dispatch": {
+        "cpu_pct": 5.8,
+        "throttled_pct": 0.3,
+        "disk_writes_per_s": 0.0
+       },
+       "alerts": {
+        "cpu_pct": 57.4,
+        "throttled_pct": 5.4,
+        "disk_writes_per_s": 0.0
+       },
+       "console": {
+        "cpu_pct": 1.6,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-core": {
+        "cpu_pct": 2.2,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.0
+       },
+       "nats-telemetry": {
+        "cpu_pct": 12.7,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 11.2
+       },
+       "dispatch-db": {
+        "cpu_pct": 2.2,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 0.4
+       },
+       "alerts-db": {
+        "cpu_pct": 40.5,
+        "throttled_pct": 0.0,
+        "disk_writes_per_s": 82.8
+       }
+      },
+      "other_load": {
+       "other_cpu_pct": 0.1,
+       "steal_pct": 0.0,
+       "top": {},
+       "disturbed": false
+      },
+      "wall_clock_steps_ms": [
+       2973
+      ],
+      "disk_flush": {
+       "n": 143,
+       "p50_ms": 1.2,
+       "p99_ms": 9.7,
+       "max_ms": 13.7,
+       "over_100ms": 0
+      }
+     }
+    ],
+    "disturbed_and_repeated": []
+   }
+  ]
+ }
+}

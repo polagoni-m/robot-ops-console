@@ -1,0 +1,6 @@
+old {'committed': [1244.7, 1249.3, 1243.6], 'ingest_us': [299.2, 304.0, 294.4], 'alerts_us': [444.3, 447.5, 455.9], 'alerts-db_us': [321.4, 325.8, 321.6], 'set_aside': 0, 'cores_outside': 0.25, 'speed': 99.57, 'util': 32.71, 'temp_c': 78.14}
+new {'committed': [1247.3, 1248.7, 1240.9], 'ingest_us': [282.4, 287.2, 292.8], 'alerts_us': [445.0, 443.7, 452.9], 'alerts-db_us': [322.3, 319.5, 324.0], 'set_aside': 0, 'cores_outside': 0.24, 'speed': 99.93, 'util': 30.29, 'temp_c': 75.36}
+ingest_us new/old 0.96
+alerts_us new/old 0.994
+alerts-db_us new/old 1.002
+pair ok

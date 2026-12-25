@@ -1,0 +1,12 @@
+Overload test, diagnosis only. Rules fixed 2026-12-24 before any run. Code fdcb464, fresh stack and 15 s of rest before each run.
+300 progress reports/s for 15 s, every message flushed.
+A as published (client repeats after 0.2 s, ROC_MAX_INFLIGHT 2000)   B client repeats after 5 s   C ROC_MAX_INFLIGHT=50, client 0.2 s
+Order: round 1 A B C, round 2 B C A, round 3 C A B. No run is dropped.
+Collapse = some 5 s window inside the 15 s of sending in which dispatch commits fewer than 150 reports (10% of the 1,500 offered).
+Recorded per run: collapse yes/no, smallest 5 s window, longest time without a dispatch commit, committed rate, client repeats, drain time and drain rate
+(commits per second after the last send), stored position of PROGRESS and dispatch's acknowledged position every 0.2 s, Windows speed log.
+Effects checked per run in both databases: every report has its change once in dispatch's history and once in alerts' timeline, versions without gaps.
+Hypothesis "consumption is starved by the queue of publishes in the broker": supported if C has no collapse in all three rounds AND A has one in at
+least two. Otherwise "not established". B against A tells whether the repeats matter: only said if B differs from A in all three rounds.
+Cost side: readings at 1,000/s, one 15 s trial each, order 2000, 50, 50, 2000 on fresh stacks: committed rate, p50, p99, refused requests.
+Known beforehand: a request with more events than the limit can never be accepted (up to 500 readings per request are allowed).

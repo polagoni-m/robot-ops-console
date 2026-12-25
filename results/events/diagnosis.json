@@ -1,0 +1,321 @@
+{
+ "versions": {
+  "trials": 18,
+  "sustained": 18,
+  "committed_per_s": {
+   "min": 1233.5,
+   "max": 1249.3
+  },
+  "new_over_old_pct": {
+   "min": 96,
+   "max": 109
+  },
+  "code_cost": false,
+  "ingest_us_per_event_new": {
+   "min": 282,
+   "max": 317
+  },
+  "ingest_us_per_event_full_session": {
+   "min": 305,
+   "max": 444
+  },
+  "pairs": [
+   {
+    "old": {
+     "cpu_us_per_event": {
+      "ingest": 288.0,
+      "alerts": 455.3836286378578,
+      "alerts-db": 322.01076045932706
+     },
+     "cores_outside_wsl": 0.3,
+     "cpu_speed_pct": 99.2,
+     "temperature_c": 76.6
+    },
+    "new": {
+     "cpu_us_per_event": {
+      "ingest": 315.2,
+      "alerts": 452.17670167561937,
+      "alerts-db": 324.70135492664156
+     },
+     "cores_outside_wsl": 0.58,
+     "cpu_speed_pct": 98.5,
+     "temperature_c": 83.4
+    },
+    "new_over_old": {
+     "ingest": 1.09,
+     "alerts": 0.99,
+     "alerts-db": 1.01
+    }
+   },
+   {
+    "old": {
+     "cpu_us_per_event": {
+      "ingest": 299.2,
+      "alerts": 447.4505723204995,
+      "alerts-db": 321.646831778707
+     },
+     "cores_outside_wsl": 0.25,
+     "cpu_speed_pct": 99.6,
+     "temperature_c": 78.1
+    },
+    "new": {
+     "cpu_us_per_event": {
+      "ingest": 287.2,
+      "alerts": 444.9611160105829,
+      "alerts-db": 322.29615970496275
+     },
+     "cores_outside_wsl": 0.24,
+     "cpu_speed_pct": 99.9,
+     "temperature_c": 75.4
+    },
+    "new_over_old": {
+     "ingest": 0.96,
+     "alerts": 0.99,
+     "alerts-db": 1.0
+    }
+   },
+   {
+    "old": {
+     "cpu_us_per_event": {
+      "ingest": 294.4,
+      "alerts": 444.71153846153845,
+      "alerts-db": 313.92648354288457
+     },
+     "cores_outside_wsl": 0.29,
+     "cpu_speed_pct": 99.6,
+     "temperature_c": 79.8
+    },
+    "new": {
+     "cpu_us_per_event": {
+      "ingest": 294.4,
+      "alerts": 446.31410256410254,
+      "alerts-db": 318.9102564102564
+     },
+     "cores_outside_wsl": 0.32,
+     "cpu_speed_pct": 100.1,
+     "temperature_c": 75.3
+    },
+    "new_over_old": {
+     "ingest": 1.0,
+     "alerts": 1.0,
+     "alerts-db": 1.02
+    }
+   }
+  ]
+ },
+ "overload": {
+  "published": {
+   "runs": [
+    {
+     "fewest_in_5s": 263,
+     "standstill_s": 1.32,
+     "committed_per_s": 79.8,
+     "repeats": 0,
+     "drain_s": 11.45,
+     "drain_per_s": 307,
+     "ingest_cpu_pct": 65.6,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 603,
+     "standstill_s": 0.84,
+     "committed_per_s": 140.4,
+     "repeats": 0,
+     "drain_s": 9.23,
+     "drain_per_s": 271,
+     "ingest_cpu_pct": 56.3,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 565,
+     "standstill_s": 0.77,
+     "committed_per_s": 137.0,
+     "repeats": 0,
+     "drain_s": 8.57,
+     "drain_per_s": 301,
+     "ingest_cpu_pct": 58.5,
+     "every_effect_once": true
+    }
+   ],
+   "fewest_in_5s": {
+    "min": 263,
+    "max": 603
+   },
+   "standstill_s": {
+    "min": 0.77,
+    "max": 1.32
+   },
+   "committed_per_s": {
+    "min": 79.8,
+    "max": 140.4
+   },
+   "repeats": {
+    "min": 0,
+    "max": 0
+   },
+   "drain_s": {
+    "min": 8.57,
+    "max": 11.45
+   },
+   "drain_per_s": {
+    "min": 271,
+    "max": 307
+   },
+   "ingest_cpu_pct": {
+    "min": 56.3,
+    "max": 65.6
+   }
+  },
+  "patient": {
+   "runs": [
+    {
+     "fewest_in_5s": 427,
+     "standstill_s": 1.21,
+     "committed_per_s": 101.1,
+     "repeats": 0,
+     "drain_s": 10.47,
+     "drain_per_s": 299,
+     "ingest_cpu_pct": 57.1,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 421,
+     "standstill_s": 0.95,
+     "committed_per_s": 102.7,
+     "repeats": 0,
+     "drain_s": 10.1,
+     "drain_per_s": 295,
+     "ingest_cpu_pct": 57.9,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 581,
+     "standstill_s": 0.88,
+     "committed_per_s": 146.0,
+     "repeats": 0,
+     "drain_s": 8.63,
+     "drain_per_s": 300,
+     "ingest_cpu_pct": 56.7,
+     "every_effect_once": true
+    }
+   ],
+   "fewest_in_5s": {
+    "min": 421,
+    "max": 581
+   },
+   "standstill_s": {
+    "min": 0.88,
+    "max": 1.21
+   },
+   "committed_per_s": {
+    "min": 101.1,
+    "max": 146.0
+   },
+   "repeats": {
+    "min": 0,
+    "max": 0
+   },
+   "drain_s": {
+    "min": 8.63,
+    "max": 10.47
+   },
+   "drain_per_s": {
+    "min": 295,
+    "max": 300
+   },
+   "ingest_cpu_pct": {
+    "min": 56.7,
+    "max": 57.9
+   }
+  },
+  "limit_50": {
+   "runs": [
+    {
+     "fewest_in_5s": 707,
+     "standstill_s": 0.56,
+     "committed_per_s": 168.8,
+     "repeats": 17659,
+     "drain_s": 1.48,
+     "drain_per_s": 177,
+     "ingest_cpu_pct": 87.8,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 828,
+     "standstill_s": 0.54,
+     "committed_per_s": 177.3,
+     "repeats": 12499,
+     "drain_s": 1.02,
+     "drain_per_s": 191,
+     "ingest_cpu_pct": 87.0,
+     "every_effect_once": true
+    },
+    {
+     "fewest_in_5s": 866,
+     "standstill_s": 0.53,
+     "committed_per_s": 191.4,
+     "repeats": 10785,
+     "drain_s": 1.29,
+     "drain_per_s": 184,
+     "ingest_cpu_pct": 87.1,
+     "every_effect_once": true
+    }
+   ],
+   "fewest_in_5s": {
+    "min": 707,
+    "max": 866
+   },
+   "standstill_s": {
+    "min": 0.53,
+    "max": 0.56
+   },
+   "committed_per_s": {
+    "min": 168.8,
+    "max": 191.4
+   },
+   "repeats": {
+    "min": 10785,
+    "max": 17659
+   },
+   "drain_s": {
+    "min": 1.02,
+    "max": 1.48
+   },
+   "drain_per_s": {
+    "min": 177,
+    "max": 191
+   },
+   "ingest_cpu_pct": {
+    "min": 87.0,
+    "max": 87.8
+   }
+  },
+  "runs": 9,
+  "collapses": 0,
+  "effects_once": 9,
+  "session_100": {
+   "fewest_in_8s": 5,
+   "offered_in_8s": 800,
+   "drain_per_s": 231,
+   "fewest_in_12s": 353,
+   "offered_in_12s": 1200
+  },
+  "session_150": {
+   "fewest_in_8s": 24,
+   "offered_in_8s": 1200,
+   "drain_per_s": 253,
+   "fewest_in_12s": 69,
+   "offered_in_12s": 1800
+  },
+  "cost_at_1000": {
+   "2000": {
+    "min": 999.3,
+    "max": 999.3
+   },
+   "50": {
+    "min": 999.3,
+    "max": 999.3
+   }
+  }
+ }
+}

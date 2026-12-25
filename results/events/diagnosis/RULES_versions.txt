@@ -1,0 +1,12 @@
+Old/new comparison, diagnosis only. Rules fixed 2026-12-24 before any run.
+old = service code of 501db50, new = fdcb464. Same images, bench script, topology and host. Fresh volumes for each run.
+Order: old new old new old new. A run is 3 trials of 15 s at 1,250 readings/s. 60 s of cool-down before every run.
+Recorded per run: committed rate; CPU time per event of ingest (per event offered), alerts and alerts-db (per event committed in the step);
+Windows CPU speed (% processor performance), total Windows CPU use and temperature every 2 s; guard result of every trial. No trial is dropped.
+Rule: each run gives the median over its trials. "Clearly more" = at least 10% more CPU per event in new than in the old run before it.
+ - ingest, alerts or alerts-db clearly higher in all three pairs -> code cost: profile, report, change nothing.
+ - otherwise the laptop is named as the cause only if the committed rate follows the logged CPU speed; if not: "cause not established".
+Known limit: a slower CPU also raises CPU time per event. Alternation and the speed log are there to separate the two.
+Added before the first run: Windows CPU use outside WSL = CPU time of all Windows processes except vmmem*, sampled every 5 s, in cores, averaged from run
+start (after the cool-down) to run end. If it differs by more than 1 core between the two runs of a pair, the pair is marked disturbed and repeated once;
+the original stays on record.

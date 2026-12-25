@@ -1,0 +1,81 @@
+== session Fri Dec 25 05:11:34 EST 2026
+PAIR 1 old 05:13:03
+telemetry   1250/s ->  1245.3/s end_to_end p50 25.8 p99 149.3 http p50 4.4 p99 35.1 ms, late 1.9 ms disk max 5.0 ms ingest=36% alerts=56% alerts-db=40%
+telemetry   1250/s ->  1236.8/s end_to_end p50 27.2 p99 185.5 http p50 4.6 p99 30.6 ms, late 2.0 ms disk max 10.6 ms ingest=36% alerts=56% alerts-db=40%
+telemetry   1250/s ->  1247.3/s end_to_end p50 25.7 p99 152.6 http p50 4.6 p99 32.3 ms, late 2.0 ms disk max 2.4 ms ingest=36% alerts=57% alerts-db=40%
+PAIR 1 new 05:15:22
+telemetry   1250/s ->  1247.3/s end_to_end p50 57.4 p99 351.7 http p50 4.9 p99 31.9 ms, late 1.9 ms disk max 174.3 ms ingest=38% alerts=56% alerts-db=40%
+telemetry   1250/s ->  1243.9/s end_to_end p50 98.4 p99 287.8 http p50 4.8 p99 45.4 ms, late 1.9 ms disk max 229.4 ms ingest=40% alerts=54% alerts-db=40%
+telemetry   1250/s ->  1233.5/s end_to_end p50 45.7 p99 228.5 http p50 4.8 p99 46.3 ms, late 1.9 ms disk max 13.7 ms ingest=39% alerts=57% alerts-db=40%
+old {'committed': [1245.3, 1236.8, 1247.3], 'ingest_us': [288.8, 288.0, 284.8], 'alerts_us': [445.7, 456.8, 455.4], 'alerts-db_us': [322.0, 324.2, 316.7], 'set_aside': 0, 'cores_outside': 0.3, 'speed': 99.21, 'util': 31.21, 'temp_c': 76.64}
+new {'committed': [1247.3, 1243.9, 1233.5], 'ingest_us': [308.0, 316.8, 315.2], 'alerts_us': [452.2, 438.1, 465.3], 'alerts-db_us': [324.7, 322.4, 328.3], 'set_aside': 0, 'cores_outside': 0.58, 'speed': 98.5, 'util': 39.93, 'temp_c': 83.43}
+ingest_us new/old 1.094
+alerts_us new/old 0.993
+alerts-db_us new/old 1.008
+pair ok
+PAIR 2 old 05:17:40
+telemetry   1250/s ->  1244.7/s end_to_end p50 30.2 p99 158.6 http p50 4.7 p99 33.0 ms, late 1.9 ms disk max 13.1 ms ingest=37% alerts=55% alerts-db=40%
+telemetry   1250/s ->  1249.3/s end_to_end p50 32.6 p99 158.5 http p50 4.7 p99 38.6 ms, late 1.9 ms disk max 15.5 ms ingest=38% alerts=56% alerts-db=41%
+telemetry   1250/s ->  1243.6/s end_to_end p50 27.5 p99 148.6 http p50 4.6 p99 25.1 ms, late 1.9 ms disk max 14.6 ms ingest=37% alerts=57% alerts-db=40%
+PAIR 2 new 05:19:59
+telemetry   1250/s ->  1247.3/s end_to_end p50 26.2 p99 152.5 http p50 4.6 p99 13.1 ms, late 2.0 ms disk max 3.3 ms ingest=35% alerts=56% alerts-db=40%
+telemetry   1250/s ->  1248.7/s end_to_end p50 24.7 p99 151.6 http p50 4.5 p99 29.2 ms, late 2.0 ms disk max 2.7 ms ingest=36% alerts=55% alerts-db=40%
+telemetry   1250/s ->  1240.9/s end_to_end p50 26.7 p99 146.0 http p50 4.6 p99 36.1 ms, late 1.9 ms disk max 5.2 ms ingest=37% alerts=56% alerts-db=40%
+old {'committed': [1244.7, 1249.3, 1243.6], 'ingest_us': [299.2, 304.0, 294.4], 'alerts_us': [444.3, 447.5, 455.9], 'alerts-db_us': [321.4, 325.8, 321.6], 'set_aside': 0, 'cores_outside': 0.25, 'speed': 99.57, 'util': 32.71, 'temp_c': 78.14}
+new {'committed': [1247.3, 1248.7, 1240.9], 'ingest_us': [282.4, 287.2, 292.8], 'alerts_us': [445.0, 443.7, 452.9], 'alerts-db_us': [322.3, 319.5, 324.0], 'set_aside': 0, 'cores_outside': 0.24, 'speed': 99.93, 'util': 30.29, 'temp_c': 75.36}
+ingest_us new/old 0.96
+alerts_us new/old 0.994
+alerts-db_us new/old 1.002
+pair ok
+PAIR 3 old 05:22:18
+telemetry   1250/s ->  1248.7/s end_to_end p50 30.0 p99 203.4 http p50 4.8 p99 36.8 ms, late 2.0 ms disk max 8.4 ms ingest=37% alerts=57% alerts-db=39%
+telemetry   1250/s ->    1248/s end_to_end p50 26.0 p99 200.8 http p50 4.5 p99 28.6 ms, late 2.0 ms disk max 2.8 ms ingest=36% alerts=56% alerts-db=40%
+telemetry   1250/s ->  1239.9/s end_to_end p50 36.0 p99 233.0 http p50 4.6 p99 36.9 ms, late 1.9 ms disk max 16.0 ms ingest=37% alerts=55% alerts-db=38%
+PAIR 3 new 05:24:38
+telemetry   1250/s ->    1248/s end_to_end p50 26.3 p99 210.4 http p50 4.7 p99 20.2 ms, late 2.0 ms disk max 2.2 ms ingest=36% alerts=56% alerts-db=40%
+telemetry   1250/s ->    1248/s end_to_end p50 26.2 p99 169.6 http p50 4.6 p99 34.7 ms, late 2.0 ms disk max 20.8 ms ingest=37% alerts=55% alerts-db=40%
+telemetry   1250/s ->  1234.9/s end_to_end p50 29.3 p99 195.6 http p50 4.7 p99 38.6 ms, late 2.0 ms disk max 4.2 ms ingest=38% alerts=57% alerts-db=40%
+old {'committed': [1248.7, 1248.0, 1239.9], 'ingest_us': [294.4, 290.4, 294.4], 'alerts_us': [458.9, 444.7, 442.8], 'alerts-db_us': [313.9, 321.3, 310.5], 'set_aside': 0, 'cores_outside': 0.29, 'speed': 99.6, 'util': 32.93, 'temp_c': 79.8}
+new {'committed': [1248.0, 1248.0, 1234.9], 'ingest_us': [287.2, 294.4, 300.0], 'alerts_us': [446.3, 443.9, 462.4], 'alerts-db_us': [318.9, 318.9, 323.1], 'set_aside': 0, 'cores_outside': 0.32, 'speed': 100.08, 'util': 31.77, 'temp_c': 75.31}
+ingest_us new/old 1.0
+alerts_us new/old 1.004
+alerts-db_us new/old 1.016
+pair ok
+BLOCK 1 END 05:25:31
+ROUND 1 A limit default 05:25:50
+sleep(0.2) occurrences 2
+{"tag": "1A", "collapse": false, "min_5s_window": 263, "longest_standstill_s": 1.32, "committed_per_s": 79.8, "repeats": 0, "drain_s": 11.45, "drain_rate": 307, "all_effects_once": true, "writes_s": 432.0, "ingest_cpu": 65.6, "p50_ms": 11491.9}
+ROUND 1 B limit default 05:27:06
+sleep(0.2) occurrences 2
+{"tag": "1B", "collapse": false, "min_5s_window": 427, "longest_standstill_s": 1.21, "committed_per_s": 101.1, "repeats": 0, "drain_s": 10.47, "drain_rate": 299, "all_effects_once": true, "writes_s": 452.5, "ingest_cpu": 57.1, "p50_ms": 10454.7}
+ROUND 1 C limit 50 05:28:21
+sleep(0.2) occurrences 2
+{"tag": "1C", "collapse": false, "min_5s_window": 707, "longest_standstill_s": 0.56, "committed_per_s": 168.8, "repeats": 17659, "drain_s": 1.48, "drain_rate": 177, "all_effects_once": true, "writes_s": 402.5, "ingest_cpu": 87.8, "p50_ms": 4762.8}
+ROUND 2 B limit default 05:29:36
+sleep(0.2) occurrences 2
+{"tag": "2B", "collapse": false, "min_5s_window": 421, "longest_standstill_s": 0.95, "committed_per_s": 102.7, "repeats": 0, "drain_s": 10.1, "drain_rate": 295, "all_effects_once": true, "writes_s": 459.1, "ingest_cpu": 57.9, "p50_ms": 10342.9}
+ROUND 2 C limit 50 05:30:50
+sleep(0.2) occurrences 2
+{"tag": "2C", "collapse": false, "min_5s_window": 828, "longest_standstill_s": 0.54, "committed_per_s": 177.3, "repeats": 12499, "drain_s": 1.02, "drain_rate": 191, "all_effects_once": true, "writes_s": 434.2, "ingest_cpu": 87.0, "p50_ms": 4181.3}
+ROUND 2 A limit default 05:32:03
+sleep(0.2) occurrences 2
+{"tag": "2A", "collapse": false, "min_5s_window": 603, "longest_standstill_s": 0.84, "committed_per_s": 140.4, "repeats": 0, "drain_s": 9.23, "drain_rate": 271, "all_effects_once": true, "writes_s": 508.1, "ingest_cpu": 56.3, "p50_ms": 8234.7}
+ROUND 3 C limit 50 05:33:18
+sleep(0.2) occurrences 2
+{"tag": "3C", "collapse": false, "min_5s_window": 866, "longest_standstill_s": 0.53, "committed_per_s": 191.4, "repeats": 10785, "drain_s": 1.29, "drain_rate": 184, "all_effects_once": true, "writes_s": 444.0, "ingest_cpu": 87.1, "p50_ms": 3384.9}
+ROUND 3 A limit default 05:34:31
+sleep(0.2) occurrences 2
+{"tag": "3A", "collapse": false, "min_5s_window": 565, "longest_standstill_s": 0.77, "committed_per_s": 137.0, "repeats": 0, "drain_s": 8.57, "drain_rate": 301, "all_effects_once": true, "writes_s": 505.0, "ingest_cpu": 58.5, "p50_ms": 8153.4}
+ROUND 3 B limit default 05:35:43
+sleep(0.2) occurrences 2
+{"tag": "3B", "collapse": false, "min_5s_window": 581, "longest_standstill_s": 0.88, "committed_per_s": 146.0, "repeats": 0, "drain_s": 8.63, "drain_rate": 300, "all_effects_once": true, "writes_s": 512.2, "ingest_cpu": 56.7, "p50_ms": 7984.9}
+COST 1 limit 2000 05:36:53
+telemetry   1000/s ->   999.3/s end_to_end p50 12.2 p99 133.1 http p50 5.0 p99 24.6 ms, late 2.3 ms disk max 10.3 ms ingest=32% alerts=53% alerts-db=35%
+COST 2 limit 50 05:37:44
+telemetry   1000/s ->   999.3/s end_to_end p50 12.6 p99 122.1 http p50 5.1 p99 27.0 ms, late 2.3 ms disk max 3.5 ms ingest=32% alerts=53% alerts-db=35%
+COST 3 limit 50 05:38:38
+telemetry   1000/s ->   999.3/s end_to_end p50 12.8 p99 171.3 http p50 5.1 p99 34.3 ms, late 2.6 ms disk max 12.7 ms ingest=33% alerts=54% alerts-db=35%
+COST 4 limit 2000 05:39:29
+telemetry   1000/s ->   999.3/s end_to_end p50 12.4 p99 249.5 http p50 5.0 p99 120.5 ms, late 2.5 ms disk max 245.5 ms ingest=32% alerts=52% alerts-db=34%
+BLOCK 2 END 05:40:09
+exit 0
