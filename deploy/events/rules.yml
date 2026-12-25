@@ -7,6 +7,25 @@ groups:
         for: 5s
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.instance }} does not answer scrapes"}
+      - alert: EventLoopDead
+        # A consumer, the outbox relay or another background loop has made no progress for its time limit. Liveness fails as
+        # well and the process ends itself 30 s later; this says so at once, whatever the size of the backlog.
+        expr: roc_events_loop_up == 0
+        for: 5s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.loop }} on {{ $labels.instance }} is dead"}
+      - alert: EventLoopCrashing
+        expr: increase(roc_events_loop_crashes_total[5m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "{{ $labels.loop }} on {{ $labels.instance }} ended unexpectedly and was started again"}
+      - alert: EventConsumerStalled
+        # events are waiting and none is finished, whatever the reason: a dead consumer, a lock, a database that is away
+        expr: >-
+          max by (consumer) (roc_events_consumer_lag) > 0
+          unless on (consumer) sum by (consumer) (increase(roc_events_consumed_total{result!="retried"}[1m])) > 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.consumer }} has {{ $value }} events waiting and finishes none"}
       - alert: EventConsumerLagging
         expr: roc_events_consumer_lag > 5000
         for: 15s

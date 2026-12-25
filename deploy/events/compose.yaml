@@ -31,7 +31,8 @@ x-postgres: &postgres
   <<: *hardening
   image: postgres:16-alpine
   user: postgres
-  # commit timestamps let the benchmark read exactly when an effect became durable
+  # Commit timestamps let the benchmark read when an effect was committed. PostgreSQL takes the stamp just before it
+  # flushes the commit record, so the effect is durable one disk flush (about a millisecond on an SSD) later.
   command: ["-c", "track_commit_timestamp=on", "-c", "max_connections=40", "-c", "max_wal_size=256MB", "-c", "min_wal_size=64MB"]
   tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
   mem_limit: 256m

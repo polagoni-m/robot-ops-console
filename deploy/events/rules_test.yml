@@ -47,3 +47,44 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, consumer: dispatch-progress, result: dead_lettered}
             exp_annotations: {summary: "dispatch-progress dead-lettered events; inspect with roc.events.dlq list"}
+
+  # A consumer dies with three events waiting: far below any lag limit.
+  - interval: 1s
+    input_series:
+      - series: 'roc_events_loop_up{loop="alerts-missions",instance="alerts:18000"}'
+        values: "1x100 0x60"
+      - series: 'roc_events_loop_crashes_total{loop="alerts-missions",instance="alerts:18000"}'
+        values: "0x20 1x140"
+      - series: 'roc_events_consumer_lag{consumer="alerts-missions",instance="alerts:18000"}'
+        values: "0x10 3x150"
+      - series: 'roc_events_consumed_total{consumer="alerts-missions",result="applied",instance="alerts:18000"}'
+        values: "0+1x9 9x151"
+      - series: 'roc_events_consumed_total{consumer="alerts-missions",result="retried",instance="alerts:18000"}'
+        values: "0+1x160"
+      # busy: a backlog that is being worked on
+      - series: 'roc_events_consumer_lag{consumer="alerts-telemetry",instance="alerts:18000"}'
+        values: "40x160"
+      - series: 'roc_events_consumed_total{consumer="alerts-telemetry",result="applied",instance="alerts:18000"}'
+        values: "0+5x160"
+    alert_rule_test:
+      - eval_time: 100s
+        alertname: EventLoopDead
+        exp_alerts: []
+      - eval_time: 107s
+        alertname: EventLoopDead
+        exp_alerts:
+          - exp_labels: {severity: critical, loop: alerts-missions, instance: "alerts:18000"}
+            exp_annotations: {summary: "alerts-missions on alerts:18000 is dead"}
+      - eval_time: 25s
+        alertname: EventLoopCrashing
+        exp_alerts:
+          - exp_labels: {severity: warning, loop: alerts-missions, instance: "alerts:18000"}
+            exp_annotations: {summary: "alerts-missions on alerts:18000 ended unexpectedly and was started again"}
+      - eval_time: 60s
+        alertname: EventConsumerStalled
+        exp_alerts: []
+      - eval_time: 110s
+        alertname: EventConsumerStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, consumer: alerts-missions}
+            exp_annotations: {summary: "alerts-missions has 3 events waiting and finishes none"}
