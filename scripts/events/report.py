@@ -4,7 +4,8 @@
   scripts/events/report.py            update README.md and docs/EVENT_SERVICES.md
   scripts/events/report.py --check    exit 1 if a document differs from the result files (runs in CI)
 
-A document marks where a value goes: <!--v:NAME-->...<!--/v--> . NAME is a key of values() below.
+A document marks where a value goes: <!--v:NAME-->...<!--/v--> . NAME is a key of values() below, or
+json.FILE.PATH for one number in results/events/FILE.json, for example json.load.missions.steps.4.raw.2.drain_s.
 """
 
 from __future__ import annotations
@@ -147,6 +148,14 @@ def one_commit() -> str:
     return seen["chaos.json"]
 
 
+def one_number(name: str) -> str:
+    _, file, *path = name.split(".")
+    x = load(f"{file}.json")
+    for p in path:
+        x = x[int(p)] if isinstance(x, list) else x[p]
+    return num(x)
+
+
 def values() -> dict[str, str]:
     v: dict[str, str] = {"commit": one_commit()}
     chaos = load("chaos.json")
@@ -248,7 +257,8 @@ def values() -> dict[str, str]:
     v["load.flush_ratio"] = f"{min(ratio):.1f} to {max(ratio):.1f}"
     v["load.flush_need"] = f"{round(100 * min(ratio), -1):.0f} to {round(100 * max(ratio), -1):.0f}"
     jumps = [j / 1000 for s in te + mi for x in s["raw"] for j in x["wall_clock_steps_ms"]]
-    v["clock.steps"], v["clock.size"] = str(len(jumps)), f"{min(jumps):.1f} to {max(jumps):.1f} s"
+    v["clock.steps"] = str(len(jumps))
+    v["clock.size"] = f"{min(jumps):.1f} to {max(jumps):.1f} s" if jumps else "0 s"
     v["clock.runs"] = str(sum(len(s["raw"]) for s in te + mi))
     v["inbox.rows"] = num(last_sustained(te)["offered_per_s"] * STREAMS_INBOX_DAYS * 86_400 / 1e6)
     v["load.flush_peak"] = num(max(x["containers"]["nats-core"]["disk_writes_per_s"]["median"] for x in mi))
@@ -302,6 +312,28 @@ def values() -> dict[str, str]:
     )
     v["broker.fsync"] = f"p50 {br['fdatasync_4k']['p50_ms']} ms, p99 {br['fdatasync_4k']['p99_ms']} ms"
     v["broker.repeats"] = str(br["repeats"])
+
+    # attempts that do not count, each with its reason
+    sets = [("readings", s["offered_per_s"], s) for s in te] + [("missions", s["offered_per_s"], s) for s in mi]
+    sets += [("missions, core broker flushing every 1 s", s["offered_per_s"], s) for s in fm]
+    aside = [(f"{n}, {o:g}/s", r) for n, o, s in sets for r in s["disturbed_and_repeated"]]
+    aside += [(FAULT_NAMES[k], r) for k, s in sc.items() for r in s["disturbed_and_repeated"]]
+    aside += [
+        (f"broker, {c['sync_interval']}, {c['retention']}", r) for c in br["cases"] for r in c["disturbed_and_repeated"]
+    ]
+    v["repeated.count"] = str(len(aside))
+    v["repeated.table"] = table(["trial set aside", "reason"], [[n, r["reason"]] for n, r in aside]) if aside else ""
+    sessions = {
+        **su["session"],
+        "core_1s": fast["setup"]["session"],
+        "broker": br["session"],
+        "chaos": chaos["setup"]["session"],
+    }
+    v["sessions.resumed"] = str(sum(s["sessions"] - 1 for s in sessions.values()))
+    cut = [t for s in sessions.values() for t in s["interrupted"]]
+    v["sessions.interrupted"] = f"{len(cut)} ({', '.join(cut)})" if cut else "0"
+    counted = [x for _, _, s in sets for x in s["raw"]] + trials + [r for c in br["cases"] for r in c["runs"]]
+    v["counted.disturbed"] = str(sum(x["other_load"]["disturbed"] for x in counted))
 
     mu = load("mutations.json")
     v["mutations.table"] = table(
@@ -373,7 +405,7 @@ def main() -> int:
 
         def put(m: re.Match) -> str:
             used.add(m[2])
-            return m[1] + v[m[2]] + m[4]
+            return m[1] + (one_number(m[2]) if m[2].startswith("json.") else v[m[2]]) + m[4]
 
         new = MARK.sub(put, old)
         if new != old:

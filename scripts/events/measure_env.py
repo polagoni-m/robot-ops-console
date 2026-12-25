@@ -4,11 +4,16 @@ Repeat rule, fixed before the measurements: a trial is disturbed when processes 
 than half a CPU on average, or the hypervisor withheld more than 5% of the machine. A disturbed trial that passed is
 set aside, kept in the result file and run again, at most twice. A slow trial is never repeated for being slow, and
 a trial that lost or duplicated anything always counts.
+
+Journal: with --journal, every attempt is on disk as soon as it ends, so a session that was stopped goes on with the
+first trial it has no result for. An attempt that was cut off is listed as interrupted; one that ended in an error
+stops the session until somebody has looked at it.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -48,6 +53,83 @@ def provenance() -> dict:
             f = ROOT / "backend/roc" / name
             same.append(f.exists() and hashlib.sha256(f.read_bytes()).hexdigest() == digest)
     return {**commit(), "containers_run_this_code": all(same) if same else None}
+
+
+def why_repeat(load: dict) -> str | None:
+    """The reason to set a trial aside, or None."""
+    if load.get("wall_clock_went_back"):
+        return "the wall clock went back, so commit times are ambiguous"
+    if load["steal_pct"] > STEAL_LIMIT_PCT:
+        return f"the hypervisor withheld {load['steal_pct']}% of the machine (limit {STEAL_LIMIT_PCT:g}%)"
+    if load["other_cpu_pct"] > OTHER_LIMIT_PCT:
+        names = ", ".join(f"{k} {v}%" for k, v in load["top"].items())
+        return f"other processes used {load['other_cpu_pct']}% of a CPU (limit {OTHER_LIMIT_PCT:g}%): {names}"
+    return None
+
+
+class Journal:
+    """Every attempt of every trial, in order. In memory, and also in a file when a session can be resumed."""
+
+    def __init__(self, path: Path | None, plan: dict):
+        self.path, self.rows = path, []
+        head = {"plan": json.loads(json.dumps(plan)), **commit()}
+        if path and path.exists():
+            text = path.read_text()
+            path.write_text(text := text[: text.rfind("\n") + 1])  # a line cut off by a power loss
+            lines = [json.loads(x) for x in text.splitlines()]
+            if lines[0] != head or head["uncommitted_changes"]:
+                raise SystemExit(f"{path} belongs to other code or another plan; move it away to start again")
+            self.rows = lines[1:]
+            errors = [f"{r['trial']}: {r['error']}" for r in self.rows if "error" in r]
+            if errors:
+                raise SystemExit(f"{path} has trials that ended in an error: {errors}")
+        elif path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._append(head)
+        self._write({"session": sum("session" in r for r in self.rows) + 1})
+
+    def _append(self, row: dict) -> None:
+        with self.path.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def _write(self, row: dict) -> None:
+        self.rows.append(row)
+        if self.path:
+            self._append(row)
+
+    def final(self, trial: str) -> dict | None:
+        return next((r["result"] for r in self.rows if r.get("trial") == trial and r.get("counts")), None)
+
+    def set_aside(self, trial: str) -> list[dict]:
+        rows = (r for r in self.rows if r.get("trial") == trial and r.get("counts") is False)
+        return [{"reason": r["reason"], **r["result"]} for r in rows]
+
+    def started(self, trial: str) -> None:
+        self._write({"trial": trial, "started": True})
+
+    def error(self, trial: str, e: Exception) -> None:
+        self._write({"trial": trial, "error": repr(e)[:2000]})
+
+    def ended(self, trial: str, result: dict, passed: bool = True) -> bool:
+        """Records an attempt; True when it counts."""
+        reason = why_repeat(result["other_load"])
+        counts = not (passed and reason and len(self.set_aside(trial)) < MAX_REPEATS)
+        self._write({"trial": trial, "counts": counts, "reason": reason, "result": result})
+        return counts
+
+    def summary(self) -> dict:
+        """How the session went: interruptions are attempts that started and have no record of an end."""
+        open_, cut = None, []
+        for r in self.rows:
+            if r.get("started") or "session" in r:
+                if open_:
+                    cut.append(open_)
+                open_ = r.get("trial")
+            else:
+                open_ = None
+        return {"sessions": sum("session" in r for r in self.rows), "interrupted": cut}
 
 
 class OtherLoad:

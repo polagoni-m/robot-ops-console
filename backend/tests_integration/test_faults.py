@@ -4,6 +4,7 @@ nobody planned for, a loop that hangs, a dead-letter stream that is full."""
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 
 import pytest
@@ -72,9 +73,9 @@ async def test_dispatch_keeps_working_while_its_database_sessions_are_cut(world)
                 return r.status_code, r.json()
             await asyncio.sleep(0.01)
 
-    async def vehicle(name: str) -> list[str]:
+    async def vehicle(name: str, at_least: int = 2) -> list[str]:
         done = []
-        while not cutting.done() or len(done) < 2:
+        while not cutting.done() or len(done) < at_least:
             key = {**OP, "Idempotency-Key": uuid.uuid4().hex}
             _, m = await post(d, "/v1/missions", {"pickup": "a", "dropoff": "b"}, key)
             mid = m["mission_id"]
@@ -96,7 +97,10 @@ async def test_dispatch_keeps_working_while_its_database_sessions_are_cut(world)
         await world.settled("dispatch-progress", timeout=60)
         assert set(codes) <= CLIENT_CODES and 503 in codes
         assert dead_loops(d) == [] and (await d.http.get("/healthz")).status_code == 200
-        ids = [m for ms in driven for m in ms]
+        t = time.monotonic()  # with the cuts over, a whole mission takes no longer than usual
+        ids = [m for ms in driven for m in ms] + await asyncio.wait_for(vehicle("r-after", 1), 5)
+        await until(lambda: get_mission(d, ids[-1]), lambda m: m["state"] == "COMPLETED")
+        assert time.monotonic() - t < 5
         assert await d.pool.fetchval("SELECT count(*) FROM missions") == len(ids)
         for mid in ids:
             m = await get_mission(d, mid)

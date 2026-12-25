@@ -32,7 +32,7 @@ from pathlib import Path
 import raw
 from check import MISFITS, read_lines
 from clock import now
-from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
+from measure_env import Journal, OtherLoad, check_disk, provenance
 from stack import (
     ALERTS,
     COMPOSE,
@@ -535,6 +535,7 @@ def main() -> int:
     p.add_argument("--vehicles", type=int, default=20)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--raw", type=Path, help="keep the raw data of each scenario's first trial in this directory")
+    p.add_argument("--journal", type=Path, help="record every attempt here and resume from it")
     a = p.parse_args()
     names = a.only.split(",") if a.only else list(SCENARIOS)
     sh(
@@ -559,19 +560,25 @@ def main() -> int:
         "scenarios": {},
     }
     bad = 0
+    journal = Journal(a.journal, {"names": names, "trials": a.trials, "seconds": a.seconds, "vehicles": a.vehicles})
     for name in names:
         trials, aside = [], []
         for i in range(a.trials):
-            for attempt in range(MAX_REPEATS + 1):
+            t0, trial = now(), f"{name}/{i + 1}"
+            while (r := journal.final(trial)) is None:
                 check_disk()
+                journal.started(trial)
                 other, t0 = OtherLoad(), now()
                 keep = a.raw / f"chaos_{name}.json.xz" if a.raw and i == 0 else None
-                r = run_trial(name, a.seconds, a.vehicles, 1000 + i, keep)
+                try:
+                    r = run_trial(name, a.seconds, a.vehicles, 1000 + i, keep)
+                except Exception as e:
+                    journal.error(trial, e)
+                    raise
                 r["other_load"] = other.result()
-                if not (r["ok"] and r["other_load"]["disturbed"] and attempt < MAX_REPEATS):
-                    break
-                aside.append(r)
-                print(f"disturbed, repeating: {r['other_load']}", flush=True)
+                if not journal.ended(trial, r, r["ok"]):
+                    print(f"repeating: {journal.set_aside(trial)[-1]['reason']}", flush=True)
+            aside += journal.set_aside(trial)
             trials.append(r)
             bad += not r["ok"]
             print(
@@ -593,6 +600,7 @@ def main() -> int:
             "drain_s": spread([t["drain_s"] for t in trials]),
             "peak_backlog": spread([t["peak_backlog"] for t in trials]),
         }
+        out["setup"]["session"] = journal.summary()
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps(out, indent=1) + "\n")
     print(f"{bad} of {len(names) * a.trials} trials failed")

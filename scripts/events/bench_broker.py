@@ -21,7 +21,7 @@ from pathlib import Path
 
 import nats
 from clock import now
-from measure_env import OtherLoad, check_disk, commit
+from measure_env import Journal, OtherLoad, check_disk, commit
 from nats.js import api
 
 IMAGE = "nats:2.14.11-alpine"
@@ -88,8 +88,10 @@ async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--repeats", type=int, default=5)
+    p.add_argument("--journal", type=Path, help="record every attempt here and resume from it")
     a = p.parse_args()
     a.out.parent.mkdir(parents=True, exist_ok=True)
+    journal = Journal(a.journal, {"repeats": a.repeats})
     res = {
         "image": IMAGE,
         **commit(),
@@ -100,16 +102,30 @@ async def main() -> None:
         "cases": [],
     }
     for sync, retention in CASES:
-        check_disk()
-        other = OtherLoad()
-        runs = [await one(sync, retention) for _ in range(a.repeats)]
-        load = other.result()
-        row = {"sync_interval": sync, "retention": retention, "other_load": load}
-        for k in runs[0]:
+        runs, aside = [], []
+        for i in range(a.repeats):
+            trial = f"{sync}/{retention}/{i + 1}"
+            while (r := journal.final(trial)) is None:
+                check_disk()
+                journal.started(trial)
+                other = OtherLoad()
+                try:
+                    r = await one(sync, retention)
+                except Exception as e:
+                    journal.error(trial, e)
+                    raise
+                r["other_load"] = other.result()
+                if not journal.ended(trial, r):
+                    print(f"repeating: {journal.set_aside(trial)[-1]['reason']}", flush=True)
+            aside += journal.set_aside(trial)
+            runs.append(r)
+        row = {"sync_interval": sync, "retention": retention, "runs": runs, "disturbed_and_repeated": aside}
+        for k in ("publish_per_s", "consume_per_s"):
             xs = [r[k] for r in runs]
             row[k] = {"median": round(statistics.median(xs)), "min": round(min(xs)), "max": round(max(xs))}
         res["cases"].append(row)
-        print(row, flush=True)
+        print({k: v for k, v in row.items() if k != "runs"}, flush=True)
+    res["session"] = journal.summary()
     a.out.write_text(json.dumps(res, indent=1) + "\n")
 
 

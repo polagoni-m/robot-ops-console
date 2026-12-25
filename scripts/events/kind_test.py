@@ -87,8 +87,8 @@ def trial(name: str, disturb, seconds: float) -> dict:
     disturb()
     took, overlapped = now() - t, load.poll() is None
     assert load.wait(180) == 0
-    deadline = time.time() + 90
-    while time.time() < deadline and not (drained() and (time.sleep(1.5) or drained())):
+    deadline = now() + 90
+    while now() < deadline and not (drained() and (time.sleep(1.5) or drained())):
         time.sleep(0.3)
     chk = subprocess.run(
         [sys.executable, str(HERE / "check.py"), "--ledger", str(ledger)], capture_output=True, text=True

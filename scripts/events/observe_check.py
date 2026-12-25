@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from clock import now
 from measure_env import provenance
 from stack import CONSOLE, CONSUMERS, DISPATCH, INGEST, cid, get_json, login, sh
 
@@ -34,8 +35,8 @@ def post(url: str, body: dict, headers: dict) -> tuple[dict, dict]:
 
 
 def wait(what: str, f, timeout: float = 30.0):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
+    t0 = now()
+    while now() - t0 < timeout:
         try:
             if v := f():
                 return v

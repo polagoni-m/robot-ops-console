@@ -87,10 +87,10 @@ class Vehicle:
     async def telemetry(self) -> None:
         """Readings at a fixed rate; whatever has built up goes out as one batch, oldest first."""
         period = 1 / self.a.hz
-        nxt = time.monotonic() + self.rng.uniform(0, period)
+        nxt = now() + self.rng.uniform(0, period)
         sender = asyncio.create_task(self.send_pending())
         while not self.done:
-            await asyncio.sleep(max(0.0, nxt - time.monotonic()))
+            await asyncio.sleep(max(0.0, nxt - now()))
             nxt += period
             self.read_sensors()
         self.read_sensors()
@@ -179,7 +179,7 @@ class Vehicle:
 
     async def run(self, deadline: float) -> None:
         tele = asyncio.create_task(self.telemetry())
-        while time.monotonic() < deadline and self.status == "OK":
+        while now() < deadline and self.status == "OK":
             x = self.rng.random()
             await self.drive("FAILED" if x < 0.08 else "CANCELLED" if x < 0.25 else "COMPLETED")
         await asyncio.sleep(0.3)
@@ -208,7 +208,7 @@ async def main() -> None:
     fleet = [Vehicle(f"{a.run}-{i:03d}", a, ledger, random.Random(rng.random()), gw, op) for i in range(a.vehicles)]
     for v in fleet:
         v.fleet = fleet
-    deadline = time.monotonic() + a.seconds
+    deadline = now() + a.seconds
     await asyncio.gather(*(v.run(deadline) for v in fleet))
     ledger.write("end")
     ledger.close()

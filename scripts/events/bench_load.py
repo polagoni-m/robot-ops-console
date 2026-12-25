@@ -38,7 +38,7 @@ from pathlib import Path
 import raw
 from clock import WallClock, now
 from httpc import Client, NoAnswer
-from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
+from measure_env import Journal, OtherLoad, check_disk, provenance
 from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, cid, consumer_state, get_json, login, query
 
 SERVICES = ("ingest", "dispatch", "alerts", "console", "nats-core", "nats-telemetry", "dispatch-db", "alerts-db")
@@ -301,6 +301,20 @@ def spread(xs: list[float]) -> dict:
     return {"median": round(statistics.median(xs), 1), "min": round(min(xs), 1), "max": round(max(xs), 1)}
 
 
+def save_events(keep: tuple[Path, str], name: str, rate: float, r: dict, events: list) -> None:
+    raw.save(
+        keep[0] / f"{Path(keep[1]).stem}_{name}_{rate:g}.json.xz",
+        {
+            "results": keep[1],
+            "path": name,
+            "rate": rate,
+            "seconds": 3 * r["missions"] / rate if name == "missions" else r["seconds"],
+            "latencies": ("end_to_end",) if name == "telemetry" else ("progress", "full_path"),
+            "events": sorted(events),
+        },
+    )
+
+
 async def ramp(
     wall: WallClock,
     name: str,
@@ -309,6 +323,7 @@ async def ramp(
     step,
     keys: tuple[str, ...],
     keep: tuple[Path, str] | None,
+    journal: Journal,
 ) -> dict:
     """Raise the rate until a step is not sustained in any repeat, then do one more to see the plateau."""
     out, over = [], 0
@@ -317,36 +332,29 @@ async def ramp(
     for rate in rates:
         runs, aside = [], []
         for i in range(repeats):
-            for attempt in range(MAX_REPEATS + 1):
+            trial = f"{name}/{rate:g}/{i + 1}"
+            while (r := journal.final(trial)) is None:
                 check_disk()
+                journal.started(trial)
                 await asyncio.sleep(2)
                 other, t0 = OtherLoad(), now()
-                r = await step(rate)
+                try:
+                    r = await step(rate)
+                except Exception as e:
+                    journal.error(trial, e)
+                    raise
                 r["other_load"], events = other.result(), r.pop("events")
                 r["wall_clock_steps_ms"] = [round(1000 * x) for t, x in wall.steps if t >= t0]
                 if wall.went_back(t0):  # commit stamps are ambiguous
-                    r["other_load"]["disturbed"] = True
+                    r["other_load"].update(disturbed=True, wall_clock_went_back=True)
                 wall.forget()
                 r["disk_flush"] = disk.since(t0)
-                if not r["other_load"]["disturbed"] or attempt == MAX_REPEATS:
-                    break
-                aside.append(r)
-                print(f"disturbed, repeating: {r['other_load']}", flush=True)
+                if keep and i == 0:
+                    save_events(keep, name, rate, r, events)
+                if not journal.ended(trial, r):
+                    print(f"repeating: {journal.set_aside(trial)[-1]['reason']}", flush=True)
+            aside += journal.set_aside(trial)
             runs.append(r)
-            if keep and i == 0:
-                latencies = ("end_to_end",) if name == "telemetry" else ("progress", "full_path")
-                seconds = 3 * r["missions"] / rate if name == "missions" else r["seconds"]
-                raw.save(
-                    keep[0] / f"{Path(keep[1]).stem}_{name}_{rate:g}.json.xz",
-                    {
-                        "results": keep[1],
-                        "path": name,
-                        "rate": rate,
-                        "seconds": seconds,
-                        "latencies": latencies,
-                        "events": sorted(events),
-                    },
-                )
             print(
                 f"{name} {rate:>6g}/s -> {r['committed_per_s']:>7g}/s "
                 + " ".join(f"{k} p50 {r[k]['p50_ms']} p99 {r[k]['p99_ms']}" for k in keys)
@@ -389,7 +397,10 @@ async def main() -> None:
         "--raw", type=Path, help="keep every event's latency in the first trial of each step, in this directory"
     )
     p.add_argument("--raw-for", default="load.json", help="the result file the raw data belongs to")
+    p.add_argument("--journal", type=Path, help="record every attempt here and resume from it")
     a = p.parse_args()
+    plan = {k: str(v) for k, v in vars(a).items() if k != "journal"}
+    journal = Journal(a.journal, plan)
     keep = (a.raw, a.raw_for) if a.raw else None
     for base in (INGEST, DISPATCH, ALERTS):
         get_json(f"{base}/readyz")
@@ -424,6 +435,7 @@ async def main() -> None:
             lambda r: telemetry_step(r, a.seconds, gw, cpu, wall),
             ("end_to_end", "http"),
             keep,
+            journal,
         )
     if a.only != "telemetry":
         rates = [float(x) for x in a.mission_rates.split(",")]
@@ -435,7 +447,9 @@ async def main() -> None:
             lambda r: missions_step(r, a.seconds, gw, op, cpu, wall),
             ("command", "progress", "full_path"),
             keep,
+            journal,
         )
+    out["setup"]["session"] = journal.summary()
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, indent=1) + "\n")
 
