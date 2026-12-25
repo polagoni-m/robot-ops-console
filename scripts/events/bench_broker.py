@@ -21,7 +21,7 @@ from pathlib import Path
 
 import nats
 from clock import now
-from measure_env import OtherLoad, check_disk
+from measure_env import OtherLoad, check_disk, commit
 from nats.js import api
 
 IMAGE = "nats:2.14.11-alpine"
@@ -92,6 +92,7 @@ async def main() -> None:
     a.out.parent.mkdir(parents=True, exist_ok=True)
     res = {
         "image": IMAGE,
+        **commit(),
         "message_bytes": 400,
         "publishes_in_flight": 200,
         "repeats": a.repeats,

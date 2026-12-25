@@ -60,6 +60,10 @@ FAULT_NAMES = {
     "kill_telemetry_broker": "SIGKILL telemetry broker",
     "kill_dispatch_db": "SIGKILL dispatch database",
     "kill_alerts_db": "SIGKILL alerts database",
+    "restart_dispatch_db": "5 ordinary restarts of the dispatch database",
+    "restart_alerts_db": "5 ordinary restarts of the alerts database",
+    "cut_sessions_dispatch": "dispatch's database sessions ended every 50 ms, for 8 s",
+    "cut_sessions_alerts": "alerts' database sessions ended every 50 ms, for 8 s",
     "delay_loss_dispatch": "100 ms ±20 ms and 5% loss, dispatch to core broker",
     "delay_loss_alerts": "100 ms ±20 ms and 5% loss, alerts to telemetry broker",
     "partition_ingest": "partition, ingest from telemetry broker",
@@ -71,8 +75,22 @@ FAULT_NAMES = {
 }
 
 
+MEASURED = (
+    "chaos.json",
+    "load.json",
+    "load_core_1s.json",
+    "broker_sync.json",
+    "stack.json",
+    "checker_selftest.json",
+    "mutations.json",
+    "kind.json",
+    "trace_example.json",
+)
+
+STREAMS_INBOX_DAYS = 5  # TELEMETRY_INBOX_S in backend/roc/events/config.py
+
 # the consumers never stop in these, so there is no moment of recovery
-KEPT_RUNNING = ("kill_console", "delay_loss_dispatch", "delay_loss_alerts", "slow_consumer")
+KEPT_RUNNING = ("kill_console", "poison_event", "delay_loss_dispatch", "delay_loss_alerts", "slow_consumer")
 
 
 def last_sustained(steps: list[dict]) -> dict:
@@ -97,6 +115,7 @@ def load_table(steps: list[dict], cols: list[tuple[str, str, str]]) -> str:
             "committed/s",
             *(c[0] for c in cols),
             "runs sustained",
+            "requests repeated",
             "slowest disk flush",
             "CPU (100% = the container's limit)",
         ],
@@ -106,6 +125,7 @@ def load_table(steps: list[dict], cols: list[tuple[str, str, str]]) -> str:
                 sp(s["committed_per_s"]),
                 *(ms(s[a][b]) for _, a, b in cols),
                 f"{s['sustained_runs']}/{s['runs']}",
+                sp(s["repeated_requests"]),
                 ms(s["disk_flush_max_ms"]),
                 busiest(s),
             ]
@@ -114,8 +134,21 @@ def load_table(steps: list[dict], cols: list[tuple[str, str, str]]) -> str:
     )
 
 
+def one_commit() -> str:
+    """Every result file has to come from the same code, with nothing uncommitted and the containers running it."""
+    seen = {}
+    for f in MEASURED:
+        d = load(f)
+        d = d.get("setup", d)
+        assert not d["uncommitted_changes"] and d.get("containers_run_this_code") is not False, f
+        seen[f] = d["commit"]
+    seen["ci_local.log"] = re.search(r" git (\w+)", (RES / "ci_local.log").read_text())[1]
+    assert len(set(seen.values())) == 1, f"results of different commits: {seen}"
+    return seen["chaos.json"]
+
+
 def values() -> dict[str, str]:
-    v: dict[str, str] = {}
+    v: dict[str, str] = {"commit": one_commit()}
     chaos = load("chaos.json")
     sc = chaos["scenarios"]
     assert set(sc) == set(FAULT_NAMES), "chaos.json does not cover every scenario"
@@ -148,14 +181,15 @@ def values() -> dict[str, str]:
         ],
     )
     v["chaos.trials"] = str(len(trials))
-    first = [t for s in load("chaos_replaced.json")["scenarios"].values() for t in s["trials"]]
-    every = trials + first
-    assert all(t["ok"] for t in every), "the text says that every trial passed"
-    v["chaos.replaced"] = str(len(first))
-    v["chaos.all_trials"] = str(len(every))
-    v["chaos.all_events"] = num(sum(t["events_sent"] for t in every))
-    v["chaos.all_missions"] = num(sum(t["missions"] for t in every))
-    v["chaos.bound"] = f"{100 * (1 - 0.05 ** (1 / len(every))):.1f}%"  # no failure in n trials
+    assert all(t["ok"] for t in trials), "the text says that every trial passed"
+    v["chaos.bound"] = f"{100 * (1 - 0.05 ** (1 / len(trials))):.1f}%"  # no failure in n trials
+    v["chaos.wrong_robot"] = num(sum(t["misfits"]["wrong robot"] for t in trials))
+    v["chaos.unknown_mission"] = num(sum(t["misfits"]["unknown mission"] for t in trials))
+    v["chaos.loop_crashes"] = str(sum(h["loop_crashes"] for t in trials for h in t["loops"].values()))
+    v["chaos.watchdog"] = str(sum(h["restarts"] for t in trials for h in t["loops"].values()))
+    v["chaos.db_restarts"] = str(5 * len(sc["restart_alerts_db"]["trials"]))
+    for d in ("dispatch", "alerts"):
+        v[f"chaos.cut_{d}"] = num(sum(t["notes"]["sessions_cut"] for t in sc[f"cut_sessions_{d}"]["trials"]))
     v["chaos.passed"] = str(sum(t["ok"] for t in trials))
     v["chaos.scenarios"] = str(len(sc))
     v["chaos.per_scenario"] = str(min(len(s["trials"]) for s in sc.values()))
@@ -202,7 +236,12 @@ def values() -> dict[str, str]:
         v[f"load.{name}_busiest"] = busiest(over)
         v[f"load.{name}_over"] = num(over["offered_per_s"])
         v[f"load.{name}_core_writes"] = num(over["containers"]["nats-core"]["disk_writes_per_s"]["median"])
-    top = te[-1]["containers"]
+        v[f"load.{name}_p50_worst"] = f"{b[key]['p50_ms']['max']:.0f} ms"
+        v[f"load.{name}_p99_worst"] = f"{b[key]['p99_ms']['max']:.0f} ms"
+        busy = max((s for s in steps), key=lambda s: s["repeated_requests"]["max"])
+        v[f"load.{name}_most_repeated"] = num(busy["repeated_requests"]["max"])
+        v[f"load.{name}_most_repeated_at"] = num(busy["offered_per_s"])
+    top = next(s for s in te if num(s["offered_per_s"]) == v["load.telemetry_over"])["containers"]
     v["load.telemetry_serial"] = f"{top['alerts']['cpu_pct']['median'] + top['alerts-db']['cpu_pct']['median']:.0f}%"
     full = [x for x in mi if x["sustained_runs"] == x["runs"] and x["offered_per_s"] >= 50]
     ratio = [x["containers"]["nats-core"]["disk_writes_per_s"]["median"] / x["offered_per_s"] for x in full]
@@ -211,30 +250,30 @@ def values() -> dict[str, str]:
     jumps = [j / 1000 for s in te + mi for x in s["raw"] for j in x["wall_clock_steps_ms"]]
     v["clock.steps"], v["clock.size"] = str(len(jumps)), f"{min(jumps):.1f} to {max(jumps):.1f} s"
     v["clock.runs"] = str(sum(len(s["raw"]) for s in te + mi))
+    v["inbox.rows"] = num(last_sustained(te)["offered_per_s"] * STREAMS_INBOX_DAYS * 86_400 / 1e6)
     v["load.flush_peak"] = num(max(x["containers"]["nats-core"]["disk_writes_per_s"]["median"] for x in mi))
     v["load.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in te + mi))
     v["chaos.repeated"] = str(sum(len(s["disturbed_and_repeated"]) for s in sc.values()))
-    v["load.commit"] = su["commit"]
     v["load.setup"] = (
         f"{su['host_cpus']} hardware threads, kernel {su['kernel']}, one CPU per container, {su['seconds_per_step']:g} s per step, "
         f"{te[0]['runs']} repeats, broker sync core={su['broker_sync']['core']} telemetry={su['broker_sync']['telemetry']}, "
         f"load average before the run {su['load_avg_before']}"
     )
+    limit = last_sustained(mi)["offered_per_s"]
     near = [
-        (s["offered_per_s"], i, x) for s in mi if 75 <= s["offered_per_s"] <= 200 for i, x in enumerate(s["raw"], 1)
+        (s["offered_per_s"], i, x)
+        for s in mi
+        if limit <= s["offered_per_s"] <= 3 * limit
+        for i, x in enumerate(s["raw"], 1)
     ]
     v["load.trials_table"] = table(
         ["offered/s, trial", "committed/s", "sustained", "full path p99", "median disk flush", "core broker disk writes/s", "requests repeated"],
         [
             [f"{o:g}, #{i}", num(x["committed_per_s"]), "yes" if x["sustained"] else "no", f"{x['full_path']['p99_ms']:,.0f} ms",
-             f"{x['disk_flush']['p50_ms']} ms", num(x["containers"]["nats-core"]["disk_writes_per_s"]), x["retried_requests"]]
+             f"{x['disk_flush']['p50_ms']} ms", num(x["containers"]["nats-core"]["disk_writes_per_s"]), num(x["retried_requests"])]
             for o, i, x in near
         ],
     )  # fmt: skip
-    slow = [x["disk_flush"]["p50_ms"] for o, _, x in near if o == 100 and not x["sustained"]]
-    usual = [x["disk_flush"]["p50_ms"] for o, _, x in near if o <= 150 and x["sustained"]]
-    assert len(slow) == 1, "the text explains exactly one failed trial at 100/s"
-    v["load.slow_flush"], v["load.normal_flush"] = f"{slow[0]} ms", f"{min(usual)} to {max(usual)} ms"
     fast = load("load_core_1s.json")
     fm = fast["missions"]["steps"]
     b = last_sustained(fm)
@@ -285,6 +324,8 @@ def values() -> dict[str, str]:
     v["trace.tree"] = "\n```\noffset_ms   dur_ms  span\n" + "\n".join(
         f"{s['offset_ms']:9.2f} {s['duration_ms']:8.2f}  {'  ' * s['depth']}{s['service']}: {s['span']}" for s in tr["spans"]
     ) + "\n```\n"  # fmt: skip
+    files = list((RES / "raw").glob("*.xz"))
+    v["raw.files"], v["raw.mb"] = str(len(files)), f"{sum(f.stat().st_size for f in files) / 1e6:.1f} MB"
     v["trace.services"] = str(len({s["service"] for s in tr["spans"]}))
 
     log = (RES / "ci_local.log").read_text()

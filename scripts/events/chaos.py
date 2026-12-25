@@ -24,16 +24,36 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
+import raw
+from check import MISFITS, read_lines
 from clock import now
 from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
-from stack import ALERTS, CONSUMERS, DISPATCH, INGEST, ROOT, cid, consumer_state, dlq_tool, get_json, psql, query, sh
+from stack import (
+    ALERTS,
+    COMPOSE,
+    CONSOLE,
+    CONSUMERS,
+    DISPATCH,
+    INGEST,
+    ROOT,
+    cid,
+    consumer_state,
+    dlq_tool,
+    get_json,
+    psql,
+    query,
+    sh,
+)
 
 HERE = Path(__file__).resolve().parent
 WORK = ROOT / ".run/chaos"
 NETEM_IMAGE = "roc-events/netem:local"
+RESTARTS = 5
 
 
 class Sampler(threading.Thread):
@@ -60,8 +80,6 @@ class Sampler(threading.Thread):
 def outbox_pending() -> int:
     n = 0
     for base in (DISPATCH, ALERTS):
-        import urllib.request
-
         with urllib.request.urlopen(f"{base}/metrics", timeout=1) as r:
             for line in r.read().decode().splitlines():
                 if line.startswith("roc_events_outbox_pending "):
@@ -139,7 +157,7 @@ class Trial:
     down_s = 3.0
     affected: tuple[str, ...] = CONSUMERS  # consumers whose progress counts as recovery
     via_ingest = False
-    dead_letters = 0
+    heal_ends_fault = False  # heal() itself disturbs the service, so the clock starts when it returns
 
     def __init__(self, run: str):
         self.run = run
@@ -199,6 +217,7 @@ class Poison(Trial):
 
     down_s = 8.0
     affected = ("alerts-missions",)
+    heal_ends_fault = True
 
     def inject(self):
         rows = query(
@@ -222,8 +241,6 @@ class Poison(Trial):
             f" await b.publish('fleet.progress.v1.{self.run}-x', b'{{not an event of {self.run}-x', msg_id='{self.run}-garbage')\n"
             " await b.close()\nasyncio.run(m())"
         )
-        from stack import COMPOSE
-
         sh(*COMPOSE, "run", "--rm", "-T", "--no-deps", "topology", "python", "-c", code)
 
     def heal(self):
@@ -234,7 +251,7 @@ class Poison(Trial):
         others = query("alerts", f"SELECT count(DISTINCT key) AS n FROM holdback WHERE key <> '{self.robot}'")[0]["n"]
         blocked = [x for x in get_metrics(ALERTS) if x.startswith("roc_events_holdback_blocked_keys")]
         letters = [json.loads(x) for x in dlq_tool("list").splitlines()]
-        mine = [x for x in letters if self.run in x["data"]]
+        mine = [x for x in letters if self.run in x["data"] and not x["reason"].startswith(tuple(MISFITS.values()))]
         self.notes = {
             "applied_up_to": applied,
             "poison_seq": self.seq,
@@ -250,11 +267,60 @@ class Poison(Trial):
             dlq_tool(verb, "--stream", x["stream"], "--seq", str(x["seq"]))
 
 
+def restart_db_trial(name: str, affected: tuple[str, ...]) -> type[Trial]:
+    class T(Trial):
+        down_s = 0.0
+        heal_ends_fault = True
+
+        def restart(self):
+            sh("docker", "restart", cid(f"{name}-db"))
+
+        def inject(self):
+            for _ in range(RESTARTS - 1):
+                self.restart()
+                time.sleep(1.2)
+
+        def heal(self):
+            self.restart()
+
+    T.affected = affected
+    T.__doc__ = f"{RESTARTS} ordinary restarts of {name}-db (docker restart), 1.2 s apart"
+    return T
+
+
+CUT_SQL = """
+DO $$ DECLARE n int := 0; k int; ending timestamptz := clock_timestamp() + interval '8 s'; BEGIN
+  WHILE clock_timestamp() < ending LOOP
+    PERFORM pg_stat_clear_snapshot();
+    SELECT count(pg_terminate_backend(pid)) INTO k FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend';
+    n := n + k;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  PERFORM set_config('chaos.cut', n::text, false);
+END $$;
+SELECT current_setting('chaos.cut');
+"""
+
+
+def cut_sessions_trial(name: str, affected: tuple[str, ...]) -> type[Trial]:
+    class T(Trial):
+        down_s = 0.0
+
+        def inject(self):
+            self.notes = {"sessions_cut": int(psql(name, CUT_SQL))}
+
+    T.affected = affected
+    T.__doc__ = f"every session of {name} on its database is ended every 50 ms, for 8 s"
+    return T
+
+
 class DuplicatedAndReordered(Trial):
     """alerts is stopped, its whole backlog is replaced by a shuffled copy with 50% duplicates, alerts starts"""
 
     affected = ("alerts-telemetry", "alerts-missions")
     after_load = True
+    heal_ends_fault = True
 
     def inject(self):
         sh("docker", "stop", cid("alerts"))
@@ -291,8 +357,6 @@ asyncio.run(main())
 
 
 def shuffle_backlog(rng: random.Random) -> dict:
-    from stack import COMPOSE
-
     out = sh(
         *COMPOSE, "run", "--rm", "-T", "--no-deps", "topology", "python", "-c", SHUFFLE, str(rng.randrange(1 << 30))
     )
@@ -300,8 +364,6 @@ def shuffle_backlog(rng: random.Random) -> dict:
 
 
 def get_metrics(base: str) -> list[str]:
-    import urllib.request
-
     with urllib.request.urlopen(f"{base}/metrics", timeout=3) as r:
         return [x for x in r.read().decode().splitlines() if not x.startswith("#")]
 
@@ -316,6 +378,10 @@ SCENARIOS: dict[str, type[Trial]] = {
     "kill_telemetry_broker": kill_trial("nats-telemetry", ("alerts-telemetry",)),
     "kill_dispatch_db": kill_trial("dispatch-db", D),
     "kill_alerts_db": kill_trial("alerts-db", A),
+    "restart_dispatch_db": restart_db_trial("dispatch", D),
+    "restart_alerts_db": restart_db_trial("alerts", A),
+    "cut_sessions_dispatch": cut_sessions_trial("dispatch", D),
+    "cut_sessions_alerts": cut_sessions_trial("alerts", A),
     "delay_loss_dispatch": net_trial("dispatch", "core", D),
     "delay_loss_alerts": net_trial("alerts", "telemetry", ("alerts-telemetry",)),
     "partition_ingest": net_trial("ingest", "telemetry", via_ingest=True, partition=True),
@@ -327,7 +393,24 @@ SCENARIOS: dict[str, type[Trial]] = {
 }
 
 
-def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
+def loops() -> dict[str, dict]:
+    """Liveness, unexpected ends of background loops, and restarts of the container by Docker (after the watchdog)."""
+    out = {}
+    for name, base in (("ingest", INGEST), ("dispatch", DISPATCH), ("alerts", ALERTS), ("console", CONSOLE)):
+        try:
+            live = "ok" in get_json(f"{base}/healthz")
+        except urllib.error.HTTPError:
+            live = False
+        crashes = [x for x in get_metrics(base) if x.startswith("roc_events_loop_crashes_total")]
+        out[name] = {
+            "live": live,
+            "loop_crashes": sum(int(float(x.rsplit(" ", 1)[1])) for x in crashes),
+            "restarts": int(sh("docker", "inspect", "-f", "{{.RestartCount}}", cid(name))),
+        }
+    return out
+
+
+def run_trial(name: str, seconds: float, vehicles: int, seed: int, keep: Path | None = None) -> dict:
     run = f"c{uuid.uuid4().hex[:7]}"
     ledger = WORK / f"{run}.jsonl"
     WORK.mkdir(parents=True, exist_ok=True)
@@ -335,6 +418,7 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
     s = Sampler()
     s.start()
     before = {k: v["redelivered"] for k, v in consumer_state().items()}
+    loops_before = loops()
     load = subprocess.Popen(
         [sys.executable, str(HERE / "loadgen.py"), "--run", run, "--ledger", str(ledger), "--seconds", str(seconds),
          "--vehicles", str(vehicles), "--seed", str(seed)],
@@ -352,7 +436,9 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
         acked = {c: v["acked"] for _, row in s.rows for c, v in row.items()}  # last known, also with a broker down
         trial_heal_start = now()
         trial.heal()
-        t_heal = now() if name.startswith(("poison", "duplicated")) else trial_heal_start
+        t_heal = now() if trial.heal_ends_fault else trial_heal_start
+        if name.startswith("restart"):  # work done between the restarts is no recovery from the last one
+            acked = {c: v["acked"] for t, row in s.rows if t < t_heal for c, v in row.items()}
         load.wait(180)
         assert load.returncode == 0, "load generator failed"
         drained = None
@@ -376,31 +462,23 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
             )
         if load.poll() is None:
             load.kill()
+    state = ledger.with_suffix(".state.json")
     chk = subprocess.run(
-        [sys.executable, str(HERE / "check.py"), "--ledger", str(ledger)], capture_output=True, text=True
+        [sys.executable, str(HERE / "check.py"), "--ledger", str(ledger), "--save-state", str(state)],
+        capture_output=True, text=True,
     )  # fmt: skip
     if not chk.stdout:
         raise RuntimeError(chk.stderr[-2000:])
     res = json.loads(chk.stdout)
-    after = [(t, r) for t, r in s.rows if t >= t_heal]
-    if trial.via_ingest:
-        led = [json.loads(x) for x in ledger.read_text().splitlines()]
-        readings = {e["id"] for e in led if e["k"] == "reading"}  # progress goes to the other broker
-        oks = (e["t"] for e in led if e["k"] == "accepted" and e["ids"][0] in readings)
-        recovery = next((t - t_heal for t in oks if t > t_heal), None)
-    else:
-        recovery = next(
-            (t - t_heal for t, r in after if any(c in r and r[c]["acked"] > acked.get(c, 0) for c in trial.affected)),
-            None,
-        )
-    drain = None
-    for i, (t, _) in enumerate(after):
-        if recovery is None or t < t_heal + recovery:
-            continue  # nothing queues behind a service that is still down
-        window = [r for t2, r in after[i:] if t2 <= t + 1.0]
-        if len(window) >= 5 and all(c in r and r[c]["lag"] <= base[c] for r in window for c in CONSUMERS):
-            drain = t - t_heal
-            break
+    rows = [(t, {c: [v["lag"], v["acked"]] for c, v in r.items() if c in CONSUMERS}) for t, r in s.rows if t >= t_fault]
+    timing = {
+        "affected": "ingest" if trial.via_ingest else trial.affected,
+        "acked": acked,
+        "base": base,
+        "t_heal": t_heal,
+    }
+    lines = read_lines(ledger)
+    recovery, drain = raw.recovery_and_drain(rows, lines, **timing)
     faulted = [s.lag(r) for t, r in s.rows if t >= t_fault]
     redelivered = {k: v["redelivered"] for k, v in consumer_state().items() if k in CONSUMERS}
     dup = sum(
@@ -409,20 +487,33 @@ def run_trial(name: str, seconds: float, vehicles: int, seed: int) -> dict:
         for x in get_metrics(b)
         if x.startswith("roc_events_consumed_total") and 'result="duplicate"' in x
     )
-    ok = res["ok"] and bool(drained)
+    health = loops()
+    for k, h in health.items():
+        for c in ("loop_crashes", "restarts"):  # counted since the service started, which may have been in this trial
+            h[c] -= loops_before[k][c] if h[c] >= loops_before[k][c] else 0
+    ok = res["ok"] and bool(drained) and all(h["live"] for h in health.values())
     if ok:
+        if keep:
+            observed = json.loads(state.read_text())
+            raw.save(
+                keep, {"scenario": name, "ledger": lines, "observed": observed, "recovery": {"rows": rows, **timing}}
+            )
         ledger.unlink()
+        state.unlink()
     return {
         "run": run,
         "ok": ok,
         "events_sent": res["events_sent"],
         "missions": res["missions"],
+        "misfits": res["misfits"],
+        "dead_letter_copies": res["dead_letter_copies"],
+        "loops": health,
         "unanswered_requests": res["unanswered_requests"],
         "violations": res["violations"],
         "examples": res["examples"],
         "peak_backlog": max(faulted or [0]),
-        "recovery_s": recovery and round(recovery, 3),
-        "drain_s": drain is not None and round(drain, 3),
+        "recovery_s": recovery,
+        "drain_s": drain,
         "still_redelivering": {k: v - before.get(k, 0) for k, v in redelivered.items() if v - before.get(k, 0) > 0},
         "duplicates_seen_since_service_start": dup,
         "notes": trial.notes,
@@ -436,9 +527,6 @@ def spread(xs: list) -> dict | None:
     return {"median": round(statistics.median(xs), 2), "min": round(min(xs), 2), "max": round(max(xs), 2), "n": len(xs)}
 
 
-PRIOR: dict[str, dict] = {}  # scenarios already in --out, when --update replaces some of them
-
-
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--trials", type=int, default=1)
@@ -446,7 +534,7 @@ def main() -> int:
     p.add_argument("--seconds", type=float, default=14)
     p.add_argument("--vehicles", type=int, default=20)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--update", help="replace the --only scenarios in an existing --out file; the text says why")
+    p.add_argument("--raw", type=Path, help="keep the raw data of each scenario's first trial in this directory")
     a = p.parse_args()
     names = a.only.split(",") if a.only else list(SCENARIOS)
     sh(
@@ -470,14 +558,6 @@ def main() -> int:
         },
         "scenarios": {},
     }
-    if a.update:
-        old = json.loads(a.out.read_text())
-        PRIOR.update({n: {"note": a.update} for n in names})
-        out = {
-            "setup": old["setup"],
-            "setup_of_replaced": {**out["setup"], "scenarios": names},
-            "scenarios": old["scenarios"],
-        }
     bad = 0
     for name in names:
         trials, aside = [], []
@@ -485,7 +565,8 @@ def main() -> int:
             for attempt in range(MAX_REPEATS + 1):
                 check_disk()
                 other, t0 = OtherLoad(), now()
-                r = run_trial(name, a.seconds, a.vehicles, seed=1000 + i)
+                keep = a.raw / f"chaos_{name}.json.xz" if a.raw and i == 0 else None
+                r = run_trial(name, a.seconds, a.vehicles, 1000 + i, keep)
                 r["other_load"] = other.result()
                 if not (r["ok"] and r["other_load"]["disturbed"] and attempt < MAX_REPEATS):
                     break
@@ -495,14 +576,14 @@ def main() -> int:
             bad += not r["ok"]
             print(
                 f"{'ok  ' if r['ok'] else 'FAIL'} {name} {i + 1}/{a.trials} sent={r['events_sent']} peak={r['peak_backlog']} "
-                f"recovery={r['recovery_s']} drain={r['drain_s']} ({now() - t0:.0f} s) {r['examples'] or ''}",
+                f"recovery={r['recovery_s']} drain={r['drain_s']} "
+                f"loop crashes={sum(h['loop_crashes'] for h in r['loops'].values())} ({now() - t0:.0f} s) {r['examples'] or ''}",
                 flush=True,
             )
         out["scenarios"][name] = {
             "fault": SCENARIOS[name].__doc__,
             "trials": trials,
             "disturbed_and_repeated": aside,
-            **{k: v for k, v in PRIOR.get(name, {}).items() if k == "note"},
             "passed": sum(t["ok"] for t in trials),
             "events_sent": sum(t["events_sent"] for t in trials),
             "lost": sum(t["violations"]["lost_events"] for t in trials),

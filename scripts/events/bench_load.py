@@ -6,10 +6,11 @@
 Open loop: every request has a scheduled time and is sent then, whatever happened to the earlier ones. Latency
 counts from the scheduled time, so waiting caused by a slow system is included. The end of the measurement is
 the commit timestamp PostgreSQL recorded for the transaction that contains the effect, converted to this script's
-clock (clock.py).
+clock (clock.py). PostgreSQL takes it just before it flushes the commit record, so that last flush is not included.
 
   telemetry  readings/s in requests of 10, from 100 robots. Reading scheduled -> robot state committed by alerts.
-  missions   create and assign commands over REST, then progress events, all at the same rate.
+  missions   create and assign commands over REST, then progress reports, all at the same rate. The rate and the
+             sustained load are those of the progress reports, three per mission.
              command      scheduled -> HTTP answer
              progress     scheduled -> mission change committed by dispatch (ingest, broker, dispatch)
              full path    scheduled -> that change committed by alerts (plus outbox, broker, alerts)
@@ -34,6 +35,7 @@ import time
 import uuid
 from pathlib import Path
 
+import raw
 from clock import WallClock, now
 from httpc import Client, NoAnswer
 from measure_env import MAX_REPEATS, OtherLoad, check_disk, provenance
@@ -99,15 +101,7 @@ class DiskProbe(threading.Thread):
 
     def since(self, t0: float) -> dict:
         d = [x for t, x in self.rows if t >= t0]
-        return {**pct(d), "over_100ms": sum(x > 0.1 for x in d)}
-
-
-def pct(xs: list[float]) -> dict:
-    if not xs:
-        return {"n": 0}
-    xs = sorted(xs)
-    at = lambda q: round(1000 * xs[min(len(xs) - 1, int(q * len(xs)))], 1)  # noqa: E731
-    return {"n": len(xs), "p50_ms": at(0.50), "p99_ms": at(0.99), "max_ms": round(1000 * xs[-1], 1)}
+        return {**raw.pct(d), "over_100ms": sum(x > 0.1 for x in d)}
 
 
 async def open_loop(n: int, per_s: float, send) -> tuple[float, list[float]]:
@@ -184,25 +178,28 @@ async def telemetry_step(rate: float, seconds: float, gw: dict, cpu: CpuMeter, w
     in_time = sum(c <= end for c in done.values())
     return {
         "offered_per_s": rate,
+        "seconds": seconds,
         "requests": n,
         "refused_requests": len(refused),
         "accepted": accepted,
         "effects": len(rows),
         "committed_per_s": round(in_time / seconds, 1),
         "sustained": in_time >= SUSTAINED * n * BATCH,
-        "end_to_end": pct([c - due_at[i] for i, c in done.items()]),
-        "http": pct([x[1] for x in answered]),
+        "end_to_end": raw.pct([c - due_at[i] for i, c in done.items()]),
+        "http": raw.pct([x[1] for x in answered]),
         "drain_s": round(drain, 2),
-        "send_lateness_p99_ms": pct(late)["p99_ms"],
+        "send_lateness_p99_ms": raw.pct(late)["p99_ms"],
         "containers": usage,
+        "events": [(round((due_at[i] - w0) * 1e5), round((c - due_at[i]) * 1e5)) for i, c in done.items()],
     }
 
 
 async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: CpuMeter, wall: WallClock) -> dict:
-    """n missions: n creates, n assigns, then 3n progress events, each phase at the same rate."""
+    """n missions: n creates, n assigns, then 3n progress reports, all at the same rate. The measurement covers the
+    progress reports, which take `seconds`."""
     run = f"b{uuid.uuid4().hex[:7]}"
     ingest, dispatch = Client(INGEST, timeout=30), Client(DISPATCH, timeout=30)
-    n = int(rate * seconds / 5)
+    n = round(rate * seconds / 3)
     ids: list[str] = [""] * n
     commands: list[float] = []
     retries = 0
@@ -287,12 +284,16 @@ async def missions_step(rate: float, seconds: float, gw: dict, op: dict, cpu: Cp
         "retried_requests": retries,
         "committed_per_s": round(in_time * rate / (3 * n), 1),
         "sustained": in_time >= SUSTAINED * 3 * n,
-        "command": pct(commands),
-        "progress": pct([at_dispatch[k] - t for k, t in due_at.items()]),
-        "full_path": pct([at_alerts[k] - t for k, t in due_at.items()]),
+        "command": raw.pct(commands),
+        "progress": raw.pct([at_dispatch[k] - t for k, t in due_at.items()]),
+        "full_path": raw.pct([at_alerts[k] - t for k, t in due_at.items()]),
         "drain_s": round(drain, 2),
-        "send_lateness_p99_ms": pct(late)["p99_ms"],
+        "send_lateness_p99_ms": raw.pct(late)["p99_ms"],
         "containers": usage,
+        "events": [
+            (round((t - w0) * 1e5), round((at_dispatch[k] - t) * 1e5), round((at_alerts[k] - t) * 1e5))
+            for k, t in due_at.items()
+        ],
     }
 
 
@@ -300,20 +301,28 @@ def spread(xs: list[float]) -> dict:
     return {"median": round(statistics.median(xs), 1), "min": round(min(xs), 1), "max": round(max(xs), 1)}
 
 
-async def ramp(wall: WallClock, name: str, rates: list[float], repeats: int, step, keys: tuple[str, ...]) -> dict:
+async def ramp(
+    wall: WallClock,
+    name: str,
+    rates: list[float],
+    repeats: int,
+    step,
+    keys: tuple[str, ...],
+    keep: tuple[Path, str] | None,
+) -> dict:
     """Raise the rate until a step is not sustained in any repeat, then do one more to see the plateau."""
     out, over = [], 0
     disk = DiskProbe(Path(".run/flush_probe"))
     disk.start()
     for rate in rates:
         runs, aside = [], []
-        for _ in range(repeats):
+        for i in range(repeats):
             for attempt in range(MAX_REPEATS + 1):
                 check_disk()
                 await asyncio.sleep(2)
                 other, t0 = OtherLoad(), now()
                 r = await step(rate)
-                r["other_load"] = other.result()
+                r["other_load"], events = other.result(), r.pop("events")
                 r["wall_clock_steps_ms"] = [round(1000 * x) for t, x in wall.steps if t >= t0]
                 if wall.went_back(t0):  # commit stamps are ambiguous
                     r["other_load"]["disturbed"] = True
@@ -324,6 +333,20 @@ async def ramp(wall: WallClock, name: str, rates: list[float], repeats: int, ste
                 aside.append(r)
                 print(f"disturbed, repeating: {r['other_load']}", flush=True)
             runs.append(r)
+            if keep and i == 0:
+                latencies = ("end_to_end",) if name == "telemetry" else ("progress", "full_path")
+                seconds = 3 * r["missions"] / rate if name == "missions" else r["seconds"]
+                raw.save(
+                    keep[0] / f"{Path(keep[1]).stem}_{name}_{rate:g}.json.xz",
+                    {
+                        "results": keep[1],
+                        "path": name,
+                        "rate": rate,
+                        "seconds": seconds,
+                        "latencies": latencies,
+                        "events": sorted(events),
+                    },
+                )
             print(
                 f"{name} {rate:>6g}/s -> {r['committed_per_s']:>7g}/s "
                 + " ".join(f"{k} p50 {r[k]['p50_ms']} p99 {r[k]['p99_ms']}" for k in keys)
@@ -338,6 +361,7 @@ async def ramp(wall: WallClock, name: str, rates: list[float], repeats: int, ste
             "runs": repeats,
             "committed_per_s": spread([r["committed_per_s"] for r in runs]),
             **{k: {q: spread([r[k][q] for r in runs]) for q in ("p50_ms", "p99_ms")} for k in keys},
+            "repeated_requests": spread([r.get("retried_requests", r.get("refused_requests")) for r in runs]),
             "disk_flush_max_ms": spread([r["disk_flush"]["max_ms"] for r in runs]),
             "containers": {
                 c: {m: spread([r["containers"][c][m] for r in runs]) for m in runs[0]["containers"][c]}
@@ -361,7 +385,12 @@ async def main() -> None:
     p.add_argument("--only", choices=("telemetry", "missions"))
     p.add_argument("--telemetry-rates", default="100,250,500,750,1000,1250,1500,2000,3000,4000")
     p.add_argument("--mission-rates", default="10,25,50,75,100,150,200,300,400,600")
+    p.add_argument(
+        "--raw", type=Path, help="keep every event's latency in the first trial of each step, in this directory"
+    )
+    p.add_argument("--raw-for", default="load.json", help="the result file the raw data belongs to")
     a = p.parse_args()
+    keep = (a.raw, a.raw_for) if a.raw else None
     for base in (INGEST, DISPATCH, ALERTS):
         get_json(f"{base}/readyz")
     gw, op, cpu, wall = login("gateway"), login("operator"), CpuMeter(), WallClock()
@@ -394,6 +423,7 @@ async def main() -> None:
             a.repeats,
             lambda r: telemetry_step(r, a.seconds, gw, cpu, wall),
             ("end_to_end", "http"),
+            keep,
         )
     if a.only != "telemetry":
         rates = [float(x) for x in a.mission_rates.split(",")]
@@ -404,6 +434,7 @@ async def main() -> None:
             a.repeats,
             lambda r: missions_step(r, a.seconds, gw, op, cpu, wall),
             ("command", "progress", "full_path"),
+            keep,
         )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(json.dumps(out, indent=1) + "\n")

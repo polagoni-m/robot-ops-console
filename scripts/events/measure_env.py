@@ -28,12 +28,18 @@ def check_disk() -> None:
         raise SystemExit(f"stopping: {free:.1f} GB free, {gb} GB required")
 
 
-def provenance() -> dict:
-    """Which code produced a result file, and whether the running containers hold that code."""
-
+def commit() -> dict:
     def git(*a: str) -> str:
         return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True).stdout.strip()
 
+    return {
+        "commit": git("rev-parse", "--short", "HEAD"),
+        "uncommitted_changes": bool(git("status", "--porcelain", "--", "backend", "scripts", "deploy", "schemas")),
+    }
+
+
+def provenance() -> dict:
+    """Which code produced a result file, and whether the running containers hold that code."""
     same = []
     for service in () if KIND else ("ingest", "dispatch", "alerts"):
         listing = sh("docker", "exec", cid(service), "sh", "-c", "cd /app/roc && find . -name '*.py' | xargs sha256sum")
@@ -41,11 +47,7 @@ def provenance() -> dict:
             digest, name = line.split()
             f = ROOT / "backend/roc" / name
             same.append(f.exists() and hashlib.sha256(f.read_bytes()).hexdigest() == digest)
-    return {
-        "commit": git("rev-parse", "--short", "HEAD"),
-        "uncommitted_changes": bool(git("status", "--porcelain", "--", "backend", "scripts", "deploy", "schemas")),
-        "containers_run_this_code": all(same) if same else None,
-    }
+    return {**commit(), "containers_run_this_code": all(same) if same else None}
 
 
 class OtherLoad:

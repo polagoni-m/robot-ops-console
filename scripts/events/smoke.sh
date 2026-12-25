@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 OUT=.run/smoke
 BUILD=${BUILD---build}  # BUILD= uses the images as they are
 mkdir -p "$OUT"
-ONLY=kill_ingest,kill_dispatch,kill_alerts,kill_core_broker,partition_dispatch,duplicated_and_reordered,poison_event,slow_consumer
+ONLY=kill_ingest,kill_dispatch,kill_alerts,kill_core_broker,restart_alerts_db,cut_sessions_dispatch,partition_dispatch,duplicated_and_reordered,poison_event,slow_consumer
 [ "${1:-}" = --all ] && ONLY=
 scripts/events/gen_env.sh
 docker compose -f deploy/events/compose.yaml up -d $BUILD --wait

@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from check import compare, observe, read_ledger
+from measure_env import commit
 from stack import psql, query
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +32,7 @@ def main() -> int:
     ]
     ev = query("alerts", f"SELECT event_id FROM inbox WHERE event_id LIKE '{robot}.%' LIMIT 1")[0]["event_id"]
     tl = f"(SELECT max(id) FROM robot_timeline WHERE robot_id = '{robot}')"
+    misfit = next(i for i, m in led["misfits"].items() if m["why"] == "wrong robot")
     cases = [
         (
             "lost telemetry event",
@@ -76,9 +78,23 @@ def main() -> int:
             f"VALUES ('m-extra', 'COMPLETED', '{robot}', 'a', 'b', 5, 'x')",
             "DELETE FROM missions WHERE id = 'm-extra'",
         ),
+        (
+            "report of the wrong robot handled",
+            "phantom_events",
+            "dispatch",
+            f"INSERT INTO inbox (consumer, event_id, source_time) VALUES ('dispatch-progress', '{misfit}', 0)",
+            f"DELETE FROM inbox WHERE event_id = '{misfit}'",
+        ),
     ]  # fmt: skip
     clean_before = violations()
-    rows = []
+    # the other half of the dead-letter check, on a copy: the letters are in the broker, not in a database
+    obs = observe(run)
+    obs["dead_letters"] = [x for x in obs["dead_letters"] if x["event_id"] != misfit]
+    silent = {k: len(x) for k, x in compare(led, obs).items() if x}
+    rows = [
+        {"seeded": "report of the wrong robot without a dead letter", "expected": "lost_events", "reported": silent,
+         "caught": "lost_events" in silent}
+    ]  # fmt: skip
     for name, expect, db, seed, undo in cases:
         psql(db, seed)
         try:
@@ -96,7 +112,7 @@ def main() -> int:
     psql("alerts", cases[1][4])
     ok = not clean_before and not clean_after and all(r["caught"] for r in rows) and code == 1
     out.write_text(
-        json.dumps({"clean_before": not clean_before, "clean_after": not clean_after, "exit_code_when_seeded": code, "cases": rows, "ok": ok}, indent=2)
+        json.dumps({**commit(), "clean_before": not clean_before, "clean_after": not clean_after, "exit_code_when_seeded": code, "cases": rows, "ok": ok}, indent=2)
         + "\n"
     )  # fmt: skip
     print("self-test", "PASS" if ok else f"FAIL {clean_before} {clean_after} exit={code}")

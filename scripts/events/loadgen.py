@@ -5,6 +5,9 @@ The ledger (JSON lines) is the independent record for the experiments. It is wri
 service: a line for each reading before it is first sent, and a line for each definite answer. check.py
 compares it with what the services ended up with.
 
+Mixed into every load are progress reports that do not belong: about one vehicle in seven also reports a phase of another
+vehicle's current mission, or of a mission that does not exist. Each must end as a dead letter and change nothing.
+
 A request without a definite answer (refused, reset, timed out, 429, 503) is repeated unchanged, with the
 same event ids, until there is one. Some answered requests are repeated on purpose, as a client does that
 lost the response.
@@ -32,8 +35,8 @@ class Ledger:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.f = path.open("w", buffering=1 << 16)
 
-    def write(self, kind: str, **kw) -> None:
-        self.f.write(json.dumps({"t": now(), "k": kind, **kw}) + "\n")
+    def write(self, k: str, **kw) -> None:
+        self.f.write(json.dumps({"t": now(), "k": k, **kw}) + "\n")
 
     def close(self) -> None:
         self.f.close()
@@ -48,6 +51,7 @@ class Vehicle:
         self.status, self.mission = "OK", None
         self.pending: list[dict] = []
         self.done = self.closed = False
+        self.fleet: list[Vehicle] = [self]
 
     async def until_answered(self, client: Client, method: str, path: str, body, headers) -> tuple[int, dict]:
         while True:
@@ -127,10 +131,19 @@ class Vehicle:
             version = m["version"]
             await asyncio.sleep(0.05)  # e.g. the robot's previous mission is still being completed
 
-    async def progress(self, mid: str, phase: str) -> None:
+    async def misfit(self) -> None:
+        others = [v.mission for v in self.fleet if v is not self and v.mission]
+        if others and self.rng.random() < 0.6:
+            await self.progress(self.rng.choice(others), self.rng.choice(PHASES), "wrong robot")
+        else:
+            mid = f"m-{uuid.UUID(int=self.rng.getrandbits(128)).hex[:20]}"
+            await self.progress(mid, self.rng.choice(PHASES), "unknown mission")
+
+    async def progress(self, mid: str, phase: str, misfit: str = "") -> None:
         eid = uuid.UUID(int=self.rng.getrandbits(128)).hex
         p = {"event_id": eid, "robot_id": self.name, "mission_id": mid, "phase": phase, "stamp": time.time()}
-        self.ledger.write("progress", robot=self.name, mission=mid, phase=phase, id=eid)
+        kind = {"k": "misfit", "why": misfit} if misfit else {"k": "progress"}
+        self.ledger.write(robot=self.name, mission=mid, phase=phase, id=eid, **kind)
         for again in (False, True):
             if again and self.rng.random() >= self.a.resend:
                 break
@@ -149,6 +162,8 @@ class Vehicle:
         await self.command(mid, 1, "assign", {"robot_id": self.name}, lambda m: m["robot_id"] == self.name)
         self.mission = mid
         leg = lambda: asyncio.sleep(self.rng.uniform(0.5, 1.5) * self.a.leg)  # noqa: E731
+        if self.rng.random() < self.a.misfits:
+            await self.misfit()
         await leg()
         await self.progress(mid, "EN_ROUTE")
         if plan == "CANCELLED":
@@ -183,6 +198,7 @@ async def main() -> None:
     p.add_argument("--hz", type=float, default=10)
     p.add_argument("--leg", type=float, default=0.6, help="mean seconds between mission phases")
     p.add_argument("--resend", type=float, default=0.05, help="share of answered requests that are sent again")
+    p.add_argument("--misfits", type=float, default=0.15, help="share of missions with a report that does not belong")
     p.add_argument("--seed", type=int, default=1)
     a = p.parse_args()
     ledger = Ledger(a.ledger)
@@ -190,6 +206,8 @@ async def main() -> None:
     gw, op = login("gateway"), login("operator")
     rng = random.Random(f"{a.run}/{a.seed}")  # ids must differ between runs
     fleet = [Vehicle(f"{a.run}-{i:03d}", a, ledger, random.Random(rng.random()), gw, op) for i in range(a.vehicles)]
+    for v in fleet:
+        v.fleet = fleet
     deadline = time.monotonic() + a.seconds
     await asyncio.gather(*(v.run(deadline) for v in fleet))
     ledger.write("end")

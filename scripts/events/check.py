@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Compare the load generator's ledger with what the services ended up with. Exit 1 on any difference.
 
-  scripts/events/check.py --ledger L.jsonl [--json out.json] [--dead-letters N]
+  scripts/events/check.py --ledger L.jsonl [--save-state state.json]
 
 The ledger says what was sent and answered. The services' databases, the console's REST view and the
-dead-letter stream say what happened. Neither side is derived from the other. compare() has no I/O, so the
-tests can feed it a seeded lost event and a seeded duplicate; check_selftest.py does the same to a live stack.
+dead-letter stream say what happened. Neither side is derived from the other. compare() has no I/O:
+rederive.py runs it on kept raw data, and check_selftest.py seeds faults into a live stack to see it fail.
 """
 
 from __future__ import annotations
@@ -39,25 +39,40 @@ PATHS = {
 }
 
 
+# reports that do not belong, by the reason the dead letter has to give
+MISFITS = {
+    "wrong robot": "PermanentError: mission is not assigned to the reporting robot",
+    "unknown mission": "PermanentError: unknown mission ",
+}
+
+
+def read_lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text().splitlines()]
+
+
 def read_ledger(path: Path) -> dict:
+    return parse_ledger(read_lines(path))
+
+
+def parse_ledger(lines: list[dict]) -> dict:
     led = {
         "readings": {},
         "progress": {},
+        "misfits": {},
         "accepted": set(),
         "resent": 0,
         "missions": {},
         "unanswered": 0,
         "ended": False,
     }
-    for line in path.read_text().splitlines():
-        e = json.loads(line)
+    for e in lines:
         k = e["k"]
         if k == "start":
             led["run"] = e["run"]
         elif k == "reading":
             led["readings"][f"{e['robot']}.{e['id']}"] = e
-        elif k == "progress":
-            led["progress"][f"{e['robot']}.{e['id']}"] = e
+        elif k in ("progress", "misfit"):
+            led["progress" if k == "progress" else "misfits"][f"{e['robot']}.{e['id']}"] = e
         elif k == "accepted":
             led["accepted"].update(e["ids"])
             led["resent"] += len(e["ids"]) if e["resend"] else 0
@@ -70,9 +85,8 @@ def read_ledger(path: Path) -> dict:
     return led
 
 
-def compare(led: dict, obs: dict, dead_letters: int = 0) -> dict:
-    """obs: inbox_telemetry, inbox_progress (event ids), robots, timeline, alerts, missions, history,
-    console, holdback, outbox_pending, dead_letters."""
+def compare(led: dict, obs: dict) -> dict:
+    """obs: what observe() returns."""
     v: dict[str, list[str]] = {c: [] for c in CHECKS}
     if not led["ended"]:
         v["not_drained"].append("the ledger is incomplete")
@@ -166,8 +180,19 @@ def compare(led: dict, obs: dict, dead_letters: int = 0) -> dict:
 
     if obs["holdback"] or obs["outbox_pending"]:
         v["not_drained"].append(f"held {obs['holdback']}, unpublished {obs['outbox_pending']}")
-    if obs["dead_letters"] != dead_letters:
-        v["dead_letter_errors"].append(f"{obs['dead_letters']} dead letters, expected {dead_letters}")
+    # 7. every report that did not belong is a dead letter with the right reason, and nothing else is one
+    letters: dict[str, set[str]] = defaultdict(set)
+    for x in obs["dead_letters"]:
+        letters[x["event_id"]].add(x["reason"])
+    for i, m in led["misfits"].items():
+        if m["id"] not in led["accepted"]:
+            v["not_drained"].append(f"{m['why']} event {i} was never accepted")
+        reasons = letters.pop(i, set())
+        if not reasons:
+            v["lost_events"].append(f"{m['why']} event {i} left no dead letter")
+        elif not all(r.startswith(MISFITS[m["why"]]) for r in reasons):
+            v["dead_letter_errors"].append(f"{m['why']} event {i}: {sorted(reasons)}")
+    v["dead_letter_errors"] += [f"unexpected dead letter {i or '?'}: {sorted(r)}" for i, r in letters.items()]
     return v
 
 
@@ -178,10 +203,12 @@ def observe(run: str) -> dict:
     assert run.replace("-", "").isalnum()
     like = f"LIKE '{run}-%'"
     ids = f"(SELECT mission_id FROM mission_history WHERE robot_id {like})"
-    dead = sum(
-        len([x for x in dlq_tool("list", "--stream", s).splitlines() if f'"{run}-' in x or f"{run}-" in x])
+    dead = [
+        {"event_id": e["event_id"], "reason": e["reason"]}
         for s in ("DLQ", "DLQ_TELEMETRY")
-    )
+        for e in map(json.loads, dlq_tool("list", "--stream", s).splitlines())
+        if f"{run}-" in e["data"]
+    ]
     return {
         "inbox_telemetry": [r["event_id"] for r in query("alerts", f"SELECT event_id FROM inbox WHERE consumer = 'alerts-telemetry' AND event_id {like}")],
         "inbox_progress": [r["event_id"] for r in query("dispatch", f"SELECT event_id FROM inbox WHERE consumer = 'dispatch-progress' AND event_id {like}")],
@@ -190,16 +217,18 @@ def observe(run: str) -> dict:
         "alerts": query("alerts", f"SELECT robot_id, rule, state FROM alerts WHERE robot_id {like}"),
         "missions": query("dispatch", f"SELECT id, state, version, robot_id FROM missions WHERE robot_id {like}"),
         "history": query("dispatch", f"SELECT mission_id, version, state, robot_id FROM mission_history WHERE mission_id IN {ids}"),
-        "console": get_json(f"{CONSOLE}/api/missions", login("operator"))["missions"],
+        "console": [m for m in get_json(f"{CONSOLE}/api/missions", login("operator"))["missions"] if (m["robot_id"] or "").startswith(run)],
         "holdback": query("alerts", "SELECT count(*) AS n FROM holdback")[0]["n"] + query("dispatch", "SELECT count(*) AS n FROM holdback")[0]["n"],
         "outbox_pending": sum(query(d, "SELECT count(*) AS n FROM outbox WHERE published_at IS NULL")[0]["n"] for d in ("alerts", "dispatch")),
         "dead_letters": dead,
     }  # fmt: skip
 
 
-def summarise(led: dict, v: dict) -> dict:
+def summarise(led: dict, v: dict, obs: dict) -> dict:
     return {
-        "events_sent": len(led["readings"]) + len(led["progress"]),
+        "events_sent": len(led["readings"]) + len(led["progress"]) + len(led["misfits"]),
+        "misfits": {w: sum(m["why"] == w for m in led["misfits"].values()) for w in MISFITS},
+        "dead_letter_copies": len(obs["dead_letters"]),
         "missions": len(led["missions"]),
         "vehicles": len({r["robot"] for r in led["readings"].values()}),
         "deliberate_resends": led["resent"],
@@ -213,13 +242,13 @@ def summarise(led: dict, v: dict) -> dict:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ledger", type=Path, required=True)
-    p.add_argument("--json", type=Path)
-    p.add_argument("--dead-letters", type=int, default=0)
+    p.add_argument("--save-state", type=Path, help="write what was read from the services to this file")
     a = p.parse_args()
     led = read_ledger(a.ledger)
-    res = summarise(led, compare(led, observe(led["run"]), a.dead_letters))
-    if a.json:
-        a.json.write_text(json.dumps(res, indent=2) + "\n")
+    obs = observe(led["run"])
+    res = summarise(led, compare(led, obs), obs)
+    if a.save_state:
+        a.save_state.write_text(json.dumps(obs))
     print(json.dumps(res, indent=2))
     return 0 if res["ok"] else 1
 

@@ -15,6 +15,7 @@ import json
 import sys
 from pathlib import Path
 
+from measure_env import provenance
 from stack import NATS_MONITORS, cid, env, get_json, sh
 
 SERVICES = ("ingest", "dispatch", "alerts", "console", "nats-core", "nats-telemetry", "dispatch-db", "alerts-db")
@@ -79,7 +80,9 @@ def main() -> int:
     print(f"{len(rows) - len(bad)} of {len(rows)} settings as documented")
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
-        a.out.write_text(json.dumps({"checks": len(rows), "failed": len(bad), "rows": rows}, indent=1) + "\n")
+        a.out.write_text(
+            json.dumps({**provenance(), "checks": len(rows), "failed": len(bad), "rows": rows}, indent=1) + "\n"
+        )
     return 1 if bad else 0
 
 

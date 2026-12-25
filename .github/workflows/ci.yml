@@ -62,6 +62,7 @@ jobs:
       - run: pip install -e ".[dev,events]" && bash scripts/gen_proto.sh
       - run: python scripts/events/schemas.py check
       - run: python scripts/events/report.py --check  # the numbers in the documents are the ones in results/
+      - run: python scripts/events/rederive.py  # and these results follow from the raw data that was kept
       - run: pytest -q backend/tests_integration
       - run: docker run --rm -v "$PWD/deploy/events:/r:ro" -w /r --entrypoint promtool prom/prometheus:v3.17.0 test rules rules_test.yml
 

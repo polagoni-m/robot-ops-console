@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from measure_env import provenance
 from stack import CONSOLE, CONSUMERS, DISPATCH, INGEST, cid, get_json, login, sh
 
 JAEGER, PROMETHEUS = "http://127.0.0.1:18686", "http://127.0.0.1:18090"
@@ -118,7 +119,14 @@ def main() -> int:
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(
         json.dumps(
-            {"ok": ok, "spans": spans, "log_lines_with_trace_id": logs, "lag_series": lagging, "targets_up": len(up)},
+            {
+                **provenance(),
+                "ok": ok,
+                "spans": spans,
+                "log_lines_with_trace_id": logs,
+                "lag_series": lagging,
+                "targets_up": len(up),
+            },
             indent=1,
         )
         + "\n"

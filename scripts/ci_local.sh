@@ -23,6 +23,7 @@ step e2e          "bash scripts/e2e.sh"
 step viewer-qt    "cmake -S viewer-qt -B viewer-qt/build -DCMAKE_BUILD_TYPE=Release && cmake --build viewer-qt/build -j4 && (cd viewer-qt/build && ctest --output-on-failure)"
 if [ "${EVENTS:-1}" = 1 ]; then
   step events-schemas     "python scripts/events/schemas.py check"
+  step events-rederive    "python scripts/events/rederive.py"
   step events-integration "pytest -q -p no:cacheprovider backend/tests_integration"
   step events-rules       "docker run --rm -v '$PWD/deploy/events:/r:ro' -w /r --entrypoint promtool prom/prometheus:v3.17.0 test rules rules_test.yml"
   step events-stack       "scripts/events/smoke.sh"
