@@ -1,4 +1,7 @@
 {
+ "commit": "fdcb464",
+ "uncommitted_changes": false,
+ "containers_run_this_code": true,
  "ok": true,
  "spans": [
   {
@@ -6,69 +9,76 @@
    "service": "roc-ingest",
    "span": "POST /v1/telemetry",
    "offset_ms": 0.0,
-   "duration_ms": 21.66
+   "duration_ms": 12.99
   },
   {
    "depth": 1,
    "service": "roc-ingest",
    "span": "fastapi.dependencies",
-   "offset_ms": 0.8,
-   "duration_ms": 18.66
+   "offset_ms": 1.86,
+   "duration_ms": 9.93
   },
   {
    "depth": 1,
    "service": "roc-ingest",
    "span": "fastapi.endpoint",
-   "offset_ms": 19.63,
-   "duration_ms": 1.58
+   "offset_ms": 11.88,
+   "duration_ms": 0.81
   },
   {
    "depth": 2,
    "service": "roc-alerts",
    "span": "consume telemetry.reported",
-   "offset_ms": 28.45,
-   "duration_ms": 8.4
+   "offset_ms": 18.86,
+   "duration_ms": 4.75
   },
   {
    "depth": 3,
    "service": "roc-alerts",
    "span": "outbox.publish",
-   "offset_ms": 40.94,
-   "duration_ms": 3.92
+   "offset_ms": 26.01,
+   "duration_ms": 2.65
   },
   {
    "depth": 4,
    "service": "roc-api",
    "span": "consume alert.changed",
-   "offset_ms": 51.17,
-   "duration_ms": 0.11
+   "offset_ms": 34.61,
+   "duration_ms": 0.06
   },
   {
    "depth": 4,
    "service": "roc-dispatch",
    "span": "consume alert.changed",
-   "offset_ms": 52.39,
-   "duration_ms": 6.36
+   "offset_ms": 34.98,
+   "duration_ms": 2.54
   },
   {
    "depth": 5,
    "service": "roc-dispatch",
    "span": "outbox.publish",
-   "offset_ms": 62.23,
-   "duration_ms": 5.12
+   "offset_ms": 39.56,
+   "duration_ms": 2.47
+  },
+  {
+   "depth": 6,
+   "service": "roc-alerts",
+   "span": "consume mission.changed",
+   "offset_ms": 46.89,
+   "duration_ms": 2.1
   },
   {
    "depth": 6,
    "service": "roc-api",
    "span": "consume mission.changed",
-   "offset_ms": 73.09,
+   "offset_ms": 47.53,
    "duration_ms": 0.05
   },
   {
    "depth": 1,
    "service": "roc-ingest",
    "span": "fastapi.serialization",
-   "offset_ms": 21.35,
+   "offset_ms": 12.77,
    "duration_ms": 0.03
   }
  ],

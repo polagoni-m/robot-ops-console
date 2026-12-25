@@ -1,4 +1,7 @@
 {
+ "commit": "fdcb464",
+ "uncommitted_changes": false,
+ "containers_run_this_code": true,
  "checks": 48,
  "failed": 0,
  "rows": [
@@ -11,6 +14,11 @@
    "telemetry broker flushes once a second",
    true,
    "1000000000"
+  ],
+  [
+   "stream DLQ: on disk, bounded, refuses when full",
+   true,
+   "('file', 'new', 67108864)"
   ],
   [
    "stream PROGRESS: on disk, bounded, refuses when full",
@@ -26,11 +34,6 @@
    "stream ALERTS: on disk, bounded, refuses when full",
    true,
    "('file', 'new', 134217728)"
-  ],
-  [
-   "stream DLQ: on disk, bounded, refuses when full",
-   true,
-   "('file', 'new', 67108864)"
   ],
   [
    "stream TELEMETRY: on disk, bounded, refuses when full",

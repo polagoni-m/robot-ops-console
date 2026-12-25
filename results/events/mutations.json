@@ -1,6 +1,8 @@
 {
- "mutations": 27,
- "caught": 27,
+ "commit": "fdcb464",
+ "uncommitted_changes": false,
+ "mutations": 43,
+ "caught": 43,
  "rows": [
   {
    "mutation": "no_dedupe",
@@ -135,8 +137,8 @@
    "breaks": "a message that kills the process is retried for ever",
    "file": "backend/roc/events/consumer.py",
    "caught": true,
-   "test": "test_delivery.py::test_message_that_kills_the_process_hits_the_delivery_cap",
-   "failure": "backend/tests_integration/test_delivery.py::test_message_that_kills_the_process_hits_the_delivery_cap"
+   "test": "test_delivery.py::test_message_that_kills_the_process_is_dead_lettered_and_its_neighbours_are_not",
+   "failure": "backend/tests_integration/test_delivery.py::test_message_that_kills_the_process_is_dead_lettered_and_its_neighbours_are_not"
   },
   {
    "mutation": "replay_with_old_id",
@@ -148,7 +150,7 @@
   },
   {
    "mutation": "expired_ids_accepted",
-   "breaks": "events older than the dedupe window are processed",
+   "breaks": "events older than the age limit are processed",
    "file": "backend/roc/events/consumer.py",
    "caught": true,
    "test": "test_delivery.py::test_late_replay_is_ignored_until_the_window_ends_and_refused_after_it",
@@ -217,6 +219,134 @@
    "caught": true,
    "test": "test_delivery.py::test_client_resend_after_lost_response_is_recognised",
    "failure": "backend/tests_integration/test_delivery.py::test_client_resend_after_lost_response_is_recognised"
+  },
+  {
+   "mutation": "dead_letter_lost",
+   "breaks": "an event is acknowledged although its dead-letter copy was not stored",
+   "file": "backend/roc/events/consumer.py",
+   "caught": true,
+   "test": "test_faults.py::test_a_dead_letter_that_cannot_be_stored_keeps_the_event",
+   "failure": "backend/tests_integration/test_faults.py::test_a_dead_letter_that_cannot_be_stored_keeps_the_event"
+  },
+  {
+   "mutation": "position_not_locked",
+   "breaks": "two transactions may read the position of one key at the same time",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_misfits.py::test_two_transactions_for_one_key_take_turns",
+   "failure": "backend/tests_integration/test_misfits.py::test_two_transactions_for_one_key_take_turns"
+  },
+  {
+   "mutation": "prune_unpublished",
+   "breaks": "pruning the outbox deletes old rows that were never published",
+   "file": "backend/roc/events/outbox.py",
+   "caught": true,
+   "test": "test_outbox.py::test_pruning_leaves_unpublished_rows_alone",
+   "failure": "backend/tests_integration/test_outbox.py::test_pruning_leaves_unpublished_rows_alone"
+  },
+  {
+   "mutation": "idempotency_key_of_anyone",
+   "breaks": "the lookup of an Idempotency-Key ignores whose key it is",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_idempotency_keys_belong_to_their_user",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_idempotency_keys_belong_to_their_user"
+  },
+  {
+   "mutation": "viewer_skips_gaps",
+   "breaks": "a viewer may skip a gap",
+   "file": "backend/roc/events/stateful.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_viewers_cannot_skip_gaps_or_acknowledge_alerts",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_viewers_cannot_skip_gaps_or_acknowledge_alerts"
+  },
+  {
+   "mutation": "viewer_acknowledges",
+   "breaks": "a viewer may acknowledge an alert",
+   "file": "backend/roc/events/alerts.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_viewers_cannot_skip_gaps_or_acknowledge_alerts",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_viewers_cannot_skip_gaps_or_acknowledge_alerts"
+  },
+  {
+   "mutation": "partial_batch_accepted",
+   "breaks": "a batch is answered 202 when some of its events were stored",
+   "file": "backend/roc/events/ingest.py",
+   "caught": true,
+   "test": "test_faults.py::test_a_partly_accepted_batch_is_not_reported_as_accepted",
+   "failure": "backend/tests_integration/test_faults.py::test_a_partly_accepted_batch_is_not_reported_as_accepted"
+  },
+  {
+   "mutation": "loop_not_supervised",
+   "breaks": "an unexpected exception ends a background loop",
+   "file": "backend/roc/events/supervise.py",
+   "caught": true,
+   "test": "test_faults.py::test_an_unexpected_exception_restarts_the_loop_and_is_counted",
+   "failure": "backend/tests_integration/test_faults.py::test_an_unexpected_exception_restarts_the_loop_and_is_counted[alerts-missions-Consumer-process]"
+  },
+  {
+   "mutation": "dead_loop_is_live",
+   "breaks": "liveness ignores the background loops",
+   "file": "backend/roc/events/web.py",
+   "caught": true,
+   "test": "test_faults.py::test_a_loop_that_hangs_fails_the_liveness_check",
+   "failure": "backend/tests_integration/test_faults.py::test_a_loop_that_hangs_fails_the_liveness_check"
+  },
+  {
+   "mutation": "client_error_not_an_outage",
+   "breaks": "a session cut in the middle of an exchange counts as the event's fault",
+   "file": "backend/roc/events/db.py",
+   "caught": true,
+   "test": "test_faults.py::test_dispatch_keeps_working_while_its_database_sessions_are_cut",
+   "failure": "backend/tests_integration/test_faults.py::test_dispatch_keeps_working_while_its_database_sessions_are_cut"
+  },
+  {
+   "mutation": "full_disk_dead_letters",
+   "breaks": "a full database disk counts as the event's fault",
+   "file": "backend/roc/events/db.py",
+   "caught": true,
+   "test": "test_faults.py::test_a_full_database_disk_is_an_outage_and_no_reason_to_dead_letter",
+   "failure": "backend/tests_integration/test_faults.py::test_a_full_database_disk_is_an_outage_and_no_reason_to_dead_letter"
+  },
+  {
+   "mutation": "owner_not_checked",
+   "breaks": "a report is held before anyone asks whether the robot has this mission",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_misfits.py::test_a_foreign_event_changes_nothing_for_the_mission",
+   "failure": "backend/tests_integration/test_misfits.py::test_a_foreign_event_changes_nothing_for_the_mission[LOADED-in order]"
+  },
+  {
+   "mutation": "conflict_dropped",
+   "breaks": "a second event for a held position disappears",
+   "file": "backend/roc/events/sequencing.py",
+   "caught": true,
+   "test": "test_misfits.py::test_a_second_event_for_a_held_position_is_dead_lettered",
+   "failure": "backend/tests_integration/test_misfits.py::test_a_second_event_for_a_held_position_is_dead_lettered"
+  },
+  {
+   "mutation": "window_forgets_resend",
+   "breaks": "the start-up check leaves out the time in which a client can send an event again",
+   "file": "backend/roc/events/topology.py",
+   "caught": true,
+   "test": "test_events_units.py::test_start_up_refuses_a_dedupe_window_that_is_too_short",
+   "failure": "backend/tests/test_events_units.py::test_start_up_refuses_a_dedupe_window_that_is_too_short[inbox_s-TELEMETRY]"
+  },
+  {
+   "mutation": "isdigit_versions",
+   "breaks": "If-Match accepts whatever isdigit() calls a digit",
+   "file": "backend/roc/events/dispatch.py",
+   "caught": true,
+   "test": "test_dispatch_api.py::test_if_match_is_required_and_checked",
+   "failure": "backend/tests_integration/test_dispatch_api.py::test_if_match_is_required_and_checked"
+  },
+  {
+   "mutation": "token_without_user",
+   "breaks": "a signed token without a user is accepted as far as the role check",
+   "file": "backend/roc/auth.py",
+   "caught": true,
+   "test": "test_events_units.py::test_signed_token_without_a_usable_user_or_role",
+   "failure": "backend/tests/test_events_units.py::test_signed_token_without_a_usable_user_or_role[change0]"
   }
  ]
 }

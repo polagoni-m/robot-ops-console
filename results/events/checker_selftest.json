@@ -1,8 +1,18 @@
 {
+  "commit": "fdcb464",
+  "uncommitted_changes": false,
   "clean_before": true,
   "clean_after": true,
   "exit_code_when_seeded": 1,
   "cases": [
+    {
+      "seeded": "report of the wrong robot without a dead letter",
+      "expected": "lost_events",
+      "reported": {
+        "lost_events": 1
+      },
+      "caught": true
+    },
     {
       "seeded": "lost telemetry event",
       "expected": "lost_events",
@@ -49,6 +59,14 @@
       "expected": "missing_or_extra_missions",
       "reported": {
         "missing_or_extra_missions": 1
+      },
+      "caught": true
+    },
+    {
+      "seeded": "report of the wrong robot handled",
+      "expected": "phantom_events",
+      "reported": {
+        "phantom_events": 1
       },
       "caught": true
     }
