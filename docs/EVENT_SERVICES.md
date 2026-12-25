@@ -53,8 +53,16 @@ mission because of the alert, and alerts and the console both receive the missio
 
 ## Guarantees
 
-**Every accepted event has its database effect once** (effectively-once effects). Delivery is at least once: the
-broker and the clients both repeat themselves, and the receiving transaction makes the repeats harmless.
+**Every accepted event that belongs to its mission and robot has its database effect once** (effectively-once effects). Delivery is at
+least once: the broker and the clients both repeat themselves, and the receiving transaction makes the repeats harmless.
+
+- *Readings* count for the robot that sent them, whatever mission they name, so every accepted reading has its effect on the robot's state, within
+  the durability described below. If a fault reading names a mission of another robot, the alert is raised and dispatch dead-letters the alert event;
+  that mission does not change.
+- *Progress reports* are checked against the mission in dispatch, after ingest has answered 202. One for another robot's mission or for a mission
+  that does not exist is therefore accepted and then dead-lettered with its reason; it changes nothing. One that arrives after the mission has
+  ended is counted and leaves the mission as it is.
+- An event that keeps failing is dead-lettered too, and has its effect when it is replayed.
 
 | step | mechanism | what a crash there leaves |
 |---|---|---|
@@ -319,8 +327,9 @@ reading, also when nothing had changed; keeping the open rules in the robot's ro
 
 **A later comparison at 1,250/s held the rate.** Three pairs of runs, the service code of commit `501db50` against the measured one, in alternating order and with rules
 fixed beforehand (`results/events/diagnosis/`): <!--v:json.diagnosis.versions.sustained-->18<!--/v--> of <!--v:json.diagnosis.versions.trials-->18<!--/v--> trials sustained 1,250/s, committing <!--v:json.diagnosis.versions.committed_per_s.min-->1,234<!--/v--> to <!--v:json.diagnosis.versions.committed_per_s.max-->1,249<!--/v-->/s with either version. CPU time per event in ingest,
-alerts and its database was <!--v:json.diagnosis.versions.new_over_old_pct.min-->96<!--/v--> to <!--v:json.diagnosis.versions.new_over_old_pct.max-->109<!--/v-->% of the older code's, so no cost of the newer code was found. In the full session ingest had used <!--v:json.diagnosis.versions.ingest_us_per_event_full_session.min-->305<!--/v--> to <!--v:json.diagnosis.versions.ingest_us_per_event_full_session.max-->444<!--/v--> µs per event at this
+alerts and its database was <!--v:json.diagnosis.versions.new_over_old_pct.min-->96<!--/v--> to <!--v:json.diagnosis.versions.new_over_old_pct.max-->109<!--/v-->% of the older code's, so no code cost was found on the readings path. In the full session ingest had used <!--v:json.diagnosis.versions.ingest_us_per_event_full_session.min-->305<!--/v--> to <!--v:json.diagnosis.versions.ingest_us_per_event_full_session.max-->444<!--/v--> µs per event at this
 rate, against <!--v:json.diagnosis.versions.ingest_us_per_event_new.min-->282<!--/v--> to <!--v:json.diagnosis.versions.ingest_us_per_event_new.max-->317<!--/v--> µs with the same code in the comparison. Why the full session was slower is not established. The headline is the full session's rate.
+The progress path was not part of this comparison; see the runs with one flush per second below.
 
 **The tail.** The p99 grows with the rate long before saturation. It arises after ingest: HTTP answers stay fast and the
 typical disk flush did not change with the rate, so the time passes between the broker and the commit in alerts. The consumer commits up to 64 events
@@ -365,6 +374,11 @@ taking turns:
 | 300 | 268 (262 to 282) | 309 ms (58 ms to 511 ms) | 3236 ms (1740 ms to 4202 ms) | 834 ms (347 ms to 1205 ms) | 1715 ms (1009 ms to 2022 ms) | 0/3 | 0 (0 to 1) | 13 ms (13 ms to 239 ms) | ingest 66%, dispatch 58%, dispatch-db 46% |
 | 400 | 266 (257 to 267) | 2746 ms (2412 ms to 3008 ms) | 6544 ms (6168 ms to 6632 ms) | 3836 ms (3639 ms to 4152 ms) | 7002 ms (6888 ms to 7090 ms) | 0/3 | 1,314 (692 to 1,577) | 32 ms (17 ms to 214 ms) | ingest 81%, dispatch 59%, dispatch-db 46% |
 <!--/v-->
+
+**Both rates are lower than in the results of commit `501db50`:** <!--v:load.telemetry_rate-->1,000<!--/v-->/s now against 1,250/s for readings, and <!--v:fast.rate-->200<!--/v-->/s now against 300/s for progress reports
+with one flush per second. For readings the comparison above found no code cost. For progress reports, a separate check of three alternating pairs at 300/s with one flush per
+second committed fewer reports with the current code in all three, so part of that difference is likely the code. The ownership lookup
+that dispatch now does for every report is a likely cause; it was not isolated.
 
 **Trials at one rate differ,** and success does not fall steadily with the rate, because the limit is the disk's and the disk varies. These
 are the single trials around the limit, with the median of the independent flush probe:
@@ -559,6 +573,9 @@ Open points: tokens are signed with one shared HS256 key, so any service that ve
 - One broker node of each kind and no database replica: the services recover from crashes, a lost disk loses data.
 - One consumer batch at a time per service instance. A second dispatch instance shares the work (tested); how far that
   scales was not measured.
+- A batch is one step for the watchdog. If handling it takes more than about 90 s without a sign of progress, the health check fails and the process
+  is ended 30 s later. The events come back and the inbox absorbs those already committed.
+- The watchdog is tested by itself; that a service starts it at start-up has no test of its own.
 - Streams are bounded and refuse new events when full. Core streams keep messages by age (1 to 7 days), so at a
   sustained high rate they fill by size first and dispatch then holds its events in the outbox.
 - Replaying dead letters is an operator's decision; nothing replays them by itself.
